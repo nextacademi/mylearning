@@ -11,7 +11,7 @@ import {
 } from "../../lib/exam-data";
 import {
   compareQuizTitles, isNumberQuestion, MAX_EXPLANATION, MAX_OPTION_TEXT, MAX_OPTIONS, MAX_PASSAGE_BODY, MAX_PASSAGE_INSTRUCTIONS,
-  MAX_PASSAGE_TITLE, MAX_QUESTION_TEXT, MIN_OPTIONS, newPassageId, NUMBER_TYPE,
+  MAX_PASSAGE_TITLE, MAX_QUESTION_TEXT, MIN_OPTIONS, newPassageId, NUMBER_TYPE, quizLockMode,
 } from "../../lib/exam-shared";
 import { ResultView } from "./ExamScreens";
 import { useToast } from "../ui/Toast";
@@ -279,9 +279,13 @@ export function QuizForm({ initial, courses, saving, error, onCancel, onSubmit }
           <input type="number" min="1" value={form.maxAttempts} onChange={set("maxAttempts")} className={FIELD} />
         </label>
       </div>
-      <label className="flex items-start gap-2 text-xs font-bold text-muted">
-        <input type="checkbox" checked={form.lockParts === true} onChange={(e) => setForm((c) => ({ ...c, lockParts: e.target.checked }))} className="mt-0.5 h-4 w-4 accent-[var(--dash-primary)]" />
-        <span>Take parts in order <span className="font-normal text-subtle">(each passage/part is one step; after moving to the next part, students cannot go back)</span></span>
+      <label className={LABEL}>
+        Navigation <span className="font-normal text-subtle">(how students move through the exam)</span>
+        <select value={form.lockMode || ""} onChange={set("lockMode")} className={FIELD}>
+          <option value="">Free: all questions on one page, can go back and change answers</option>
+          <option value="parts">Sequential by part: one part at a time, a finished part is locked</option>
+          <option value="questions">Sequential by question: one question at a time, Next locks the answer</option>
+        </select>
       </label>
 
       <div className="space-y-3">
@@ -438,7 +442,7 @@ export default function TeacherExams({ teacherId, isManager = false }) {
       description: quiz.description || "",
       timeLimitMinutes: quiz.timeLimitMinutes || "",
       maxAttempts: String(quiz.maxAttempts || 1),
-      lockParts: quiz.lockParts === true,
+      lockMode: quizLockMode(quiz),
       passages: quiz.passages || [],
       questions: quiz.questions.map((q) => ({
         ...q,
@@ -615,6 +619,7 @@ export default function TeacherExams({ teacherId, isManager = false }) {
                     <span>{quiz.questions?.length || 0} questions</span>
                     <span>{quiz.totalPoints || 0} points</span>
                     <span>{quiz.maxAttempts || 1} attempt{quiz.maxAttempts === 1 ? "" : "s"}</span>
+                    {quizLockMode(quiz) && <span>{quizLockMode(quiz) === "questions" ? "Next locks each answer" : "Parts locked in order"}</span>}
                     {quiz.timeLimitMinutes && <span>{quiz.timeLimitMinutes} min</span>}
                     {quiz.passages?.length > 0 && <span>{quiz.passages.length} passage{quiz.passages.length === 1 ? "" : "s"}</span>}
                   </div>

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Calculator, Check, ChevronDown, Clock, X } from "lucide-react";
 import { submitQuizAttempt } from "../../lib/exam-data";
-import { cleanNumberInput, groupQuestionsByPassage, isAnswered, isNumberQuestion } from "../../lib/exam-shared";
+import { cleanNumberInput, groupQuestionsByPassage, isAnswered, isNumberQuestion, quizLockMode } from "../../lib/exam-shared";
 import { useConfirm } from "../ui/ConfirmDialog";
 import PassageBlock from "./PassageBlock";
 import ExamCalculator from "./ExamCalculator";
@@ -16,8 +16,9 @@ import RichText, { QuestionFigure } from "./RichText";
 //
 // Parts: a quiz's passages double as its parts. A passage with no body is a
 // plain part header (e.g. "Part 1 · No calculator"); `calculator: true` on it
-// offers the on-screen calculator. With `quiz.lockParts`, parts are taken in
-// order: moving on locks the finished part (like the WPLN test window).
+// offers the on-screen calculator. `quiz.lockMode` (set per exam by staff,
+// like an LMS "navigation method"): "" free, "parts" one part at a time,
+// "questions" one question at a time where Next locks the answer.
 
 const LETTERS = "ABCDEFGH";
 const CARD = "rounded-2xl bg-card ring-1 ring-border-subtle shadow-[0_1px_2px_rgb(31_35_40/0.04),0_12px_32px_-18px_rgb(31_35_40/0.18)]";
@@ -56,6 +57,11 @@ function formatClock(seconds) {
   const m = Math.floor((seconds % 3600) / 60);
   const s = seconds % 60;
   return h ? `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}` : `${m}:${String(s).padStart(2, "0")}`;
+}
+
+// Seconds since a Date.now() timestamp (null if not started), for "Time used".
+function secondsSince(startMs) {
+  return startMs ? Math.round((Date.now() - startMs) / 1000) : null;
 }
 
 function scrollToId(id) {
@@ -172,6 +178,8 @@ export function TakeExam({ quiz, onClose, onSubmitted, submitAttempt = submitQui
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [partIndex, setPartIndex] = useState(0);
+  const [questionIndex, setQuestionIndex] = useState(0);
+  const [partIntro, setPartIntro] = useState(false);
   const [calculatorOpen, setCalculatorOpen] = useState(false);
   const startedAt = useRef(0);
   const mainRef = useRef(null);
@@ -182,14 +190,22 @@ export function TakeExam({ quiz, onClose, onSubmitted, submitAttempt = submitQui
   const answeredCount = quiz.questions.filter((q) => isAnswered(q, answers[q.id])).length;
   const unanswered = total - answeredCount;
   const parts = groups.filter((g) => g.passage);
-  const locked = Boolean(quiz.lockParts) && parts.length > 1;
-  const currentPart = locked ? parts[Math.min(partIndex, parts.length - 1)] : null;
+  const mode = quizLockMode(quiz);
+  const byQuestion = mode === "questions";
+  const locked = mode === "parts" && parts.length > 1;
+  // One question at a time: the flat list, each with its group (part/passage).
+  const flat = useMemo(() => groups.flatMap((group) => group.items.map((item) => ({ ...item, group }))), [groups]);
+  const currentItem = byQuestion ? flat[Math.min(questionIndex, flat.length - 1)] : null;
+  const lastQuestion = !byQuestion || questionIndex >= flat.length - 1;
+  const currentPart = locked ? parts[Math.min(partIndex, parts.length - 1)] : byQuestion && currentItem?.group.part ? currentItem.group : null;
   const lastPart = !locked || partIndex >= parts.length - 1;
   // In order: only the current part (questions before the first part go with Part 1).
   const visibleGroups = locked ? groups.filter((g) => (g.part ? g.part === currentPart.part : partIndex === 0)) : groups;
   const visibleQuestions = visibleGroups.flatMap((g) => g.items.map(({ question }) => question));
   const partUnanswered = visibleQuestions.filter((q) => !isAnswered(q, answers[q.id])).length;
-  const calculatorAllowed = locked ? Boolean(currentPart?.passage?.calculator) : parts.some((g) => g.passage.calculator);
+  const calculatorAllowed = locked || byQuestion
+    ? Boolean(currentPart?.passage?.calculator) && !partIntro
+    : parts.some((g) => g.passage.calculator);
 
   function setAnswer(questionId, value) {
     setAnswers((current) => ({ ...current, [questionId]: value }));
@@ -201,7 +217,7 @@ export function TakeExam({ quiz, onClose, onSubmitted, submitAttempt = submitQui
     setError("");
     setCalculatorOpen(false);
     try {
-      const elapsedSeconds = startedAt.current ? Math.round((Date.now() - startedAt.current) / 1000) : null;
+      const elapsedSeconds = secondsSince(startedAt.current);
       // Blank number boxes ("", "-", ".") are not sent.
       const sent = Object.fromEntries(quiz.questions.filter((q) => isAnswered(q, answers[q.id])).map((q) => [q.id, answers[q.id]]));
       const result = await submitAttempt(quiz.id, sent, { elapsedSeconds });
@@ -241,6 +257,20 @@ export function TakeExam({ quiz, onClose, onSubmitted, submitAttempt = submitQui
     mainRef.current?.scrollTo({ top: 0 });
   }
 
+  // Next locks the answer; crossing into a new part shows its start page.
+  function goNextQuestion() {
+    if (submitting) return;
+    if (lastQuestion) {
+      requestSubmit();
+      return;
+    }
+    const next = flat[questionIndex + 1];
+    setQuestionIndex((i) => i + 1);
+    if (next.group.part && next.group.part !== currentItem.group.part) setPartIntro(true);
+    if (!next.group.passage?.calculator) setCalculatorOpen(false);
+    mainRef.current?.scrollTo({ top: 0 });
+  }
+
   async function requestClose() {
     if (submitting) return;
     if (answeredCount > 0) {
@@ -255,6 +285,26 @@ export function TakeExam({ quiz, onClose, onSubmitted, submitAttempt = submitQui
     onClose();
   }
 
+  function renderQuestion({ question, number }) {
+    const value = answers[question.id];
+    const done = isAnswered(question, value);
+    return (
+      <fieldset key={question.id} className={`${CARD} p-4 sm:p-5`}>
+        <legend className="sr-only">Question {number}</legend>
+        <div className="mb-3.5 flex items-start gap-3">
+          <span className={`grid h-7 min-w-7 shrink-0 place-items-center rounded-lg px-1.5 text-xs font-semibold tabular-nums transition-colors duration-200 ${done ? "bg-primary text-white" : "bg-page text-muted ring-1 ring-border-subtle"}`}>
+            {number}
+          </span>
+          <QuestionText question={question} className="min-w-0 flex-1 pt-0.5" />
+        </div>
+        {question.figure && <QuestionFigure figure={question.figure} className="mb-4 sm:pl-10" />}
+        {isNumberQuestion(question)
+          ? <NumberAnswer question={question} number={number} value={value} onChange={(v) => setAnswer(question.id, v)} />
+          : <ChoiceAnswer question={question} chosen={value} onChange={(v) => setAnswer(question.id, v)} />}
+      </fieldset>
+    );
+  }
+
   const secondsLeft = useCountdown(quiz.timeLimitMinutes, () => submit());
   const low = secondsLeft != null && secondsLeft < 300;
   const critical = secondsLeft != null && secondsLeft < 60;
@@ -264,7 +314,9 @@ export function TakeExam({ quiz, onClose, onSubmitted, submitAttempt = submitQui
     <div className="fixed inset-0 z-50 flex flex-col bg-page font-sans" role="dialog" aria-modal="true" aria-labelledby="exam-screen-title">
       <TopBar
         title={quiz.title}
-        subtitle={locked
+        subtitle={byQuestion
+          ? `${currentPart ? `${partName(currentPart)} · ` : ""}Question ${currentItem.number} of ${total}`
+          : locked
           ? `${partName(currentPart)} · ${answeredCount} of ${total} answered`
           : `${answeredCount} of ${total} answered · ${quiz.totalPoints} points`}
         onClose={requestClose}
@@ -303,9 +355,10 @@ export function TakeExam({ quiz, onClose, onSubmitted, submitAttempt = submitQui
             {parts.map((group, index) => {
               const done = group.items.filter(({ question }) => isAnswered(question, answers[question.id])).length;
               const complete = done === group.items.length;
-              const state = locked ? (index < partIndex ? "past" : index === partIndex ? "current" : "next") : null;
+              const activePart = byQuestion ? currentPart?.part : partIndex + 1;
+              const state = locked || byQuestion ? (group.part < activePart ? "past" : group.part === activePart ? "current" : "next") : null;
               const chip = `flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors duration-200`;
-              if (locked) {
+              if (locked || byQuestion) {
                 return (
                   <span key={group.passage.id} aria-current={state === "current" ? "step" : undefined} className={`${chip} ${state === "current" ? "bg-ink text-card" : state === "past" ? "bg-success-soft text-success" : "bg-page text-subtle"}`}>
                     {state === "past" && <Check className="h-3.5 w-3.5" aria-hidden="true" />}
@@ -333,33 +386,40 @@ export function TakeExam({ quiz, onClose, onSubmitted, submitAttempt = submitQui
 
       <main ref={mainRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         <div className="mx-auto max-w-3xl space-y-8 px-4 pb-10 pt-6 sm:px-6 sm:pt-8">
+          {byQuestion ? (
+            partIntro ? (
+              <section className={`${CARD} space-y-3 p-6 sm:p-8`} aria-live="polite">
+                <p className="text-sm text-muted">You have finished Part {currentItem.group.part - 1}.</p>
+                <h3 className="text-2xl font-semibold tracking-tight text-ink">{partName(currentItem.group)}</h3>
+                {currentItem.group.passage?.instructions && <p className="max-w-[65ch] text-pretty text-[15px] leading-relaxed text-ink">{currentItem.group.passage.instructions}</p>}
+                <p className="text-sm text-muted">Your timer keeps running.</p>
+                <button type="button" onClick={() => setPartIntro(false)} className="mt-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-white hover:bg-primary-hover">
+                  Start Part {currentItem.group.part}
+                </button>
+              </section>
+            ) : (
+              <section className="space-y-4">
+                {questionIndex === 0 && quiz.description && <p className="max-w-[65ch] whitespace-pre-line text-pretty text-sm leading-relaxed text-muted">{quiz.description}</p>}
+                {currentItem.group.passage && hasPassageText(currentItem.group.passage) && (
+                  <PassageBlock passage={currentItem.group.passage} part={currentItem.group.part} partCount={currentItem.group.partCount} collapsible={currentItem !== flat.find((f) => f.group === currentItem.group)} />
+                )}
+                {renderQuestion(currentItem)}
+                <p className="border-t border-dashed border-border-subtle pt-3 text-xs text-muted">
+                  When you press <b className="text-ink">{lastQuestion ? "Finish" : "Next"}</b>, this answer is saved and you cannot come back to it.
+                </p>
+              </section>
+            )
+          ) : <>
           {quiz.description && partIndex === 0 && <p className="max-w-[65ch] whitespace-pre-line text-pretty text-sm leading-relaxed text-muted">{quiz.description}</p>}
           {visibleGroups.map((group, groupIndex) => (
             <section key={group.passage?.id || `group-${groupIndex}`} id={group.part && hasPassageText(group.passage) ? `exam-part-${group.part}` : undefined} className="scroll-mt-4 space-y-4">
               {group.passage && (hasPassageText(group.passage)
                 ? <PassageBlock passage={group.passage} part={group.part} partCount={group.partCount} />
                 : <PartHeader group={group} id={`exam-part-${group.part}`} />)}
-              {group.items.map(({ question, number }) => {
-                const value = answers[question.id];
-                const done = isAnswered(question, value);
-                return (
-                  <fieldset key={question.id} className={`${CARD} p-4 sm:p-5`}>
-                    <legend className="sr-only">Question {number}</legend>
-                    <div className="mb-3.5 flex items-start gap-3">
-                      <span className={`grid h-7 min-w-7 shrink-0 place-items-center rounded-lg px-1.5 text-xs font-semibold tabular-nums transition-colors duration-200 ${done ? "bg-primary text-white" : "bg-page text-muted ring-1 ring-border-subtle"}`}>
-                        {number}
-                      </span>
-                      <QuestionText question={question} className="min-w-0 flex-1 pt-0.5" />
-                    </div>
-                    {question.figure && <QuestionFigure figure={question.figure} className="mb-4 sm:pl-10" />}
-                    {isNumberQuestion(question)
-                      ? <NumberAnswer question={question} number={number} value={value} onChange={(v) => setAnswer(question.id, v)} />
-                      : <ChoiceAnswer question={question} chosen={value} onChange={(v) => setAnswer(question.id, v)} />}
-                  </fieldset>
-                );
-              })}
+              {group.items.map(renderQuestion)}
             </section>
           ))}
+          </>}
         </div>
       </main>
 
@@ -369,7 +429,7 @@ export function TakeExam({ quiz, onClose, onSubmitted, submitAttempt = submitQui
         {error && <p className="mx-auto max-w-3xl px-4 pt-3 text-sm font-medium text-primary sm:px-6" role="alert">{error}</p>}
         <div className="mx-auto flex max-w-3xl items-center gap-3 px-4 py-3 sm:px-6">
           <p className="min-w-0 flex-1 text-xs text-muted" aria-live="polite">
-            {(locked ? partUnanswered : unanswered)
+            {byQuestion ? <span className="tabular-nums">{answeredCount} of {total} answered</span> : (locked ? partUnanswered : unanswered)
               ? <><b className="font-semibold tabular-nums text-ink">{locked ? partUnanswered : unanswered}</b> unanswered{locked ? " in this part" : ""}</>
               : <span className="font-semibold text-success">{locked ? "Every question in this part answered" : "All questions answered"}</span>}
           </p>
@@ -378,11 +438,12 @@ export function TakeExam({ quiz, onClose, onSubmitted, submitAttempt = submitQui
           </button>
           <button
             type="button"
-            onClick={lastPart ? requestSubmit : requestNextPart}
-            disabled={submitting}
+            onClick={byQuestion ? goNextQuestion : lastPart ? requestSubmit : requestNextPart}
+            disabled={submitting || (byQuestion && partIntro)}
+            hidden={byQuestion && partIntro}
             className="rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-white shadow-[0_8px_20px_-10px_rgb(255_45_45/0.7)] transition-[background-color,transform] duration-200 hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2 active:scale-[0.98] disabled:opacity-50"
           >
-            {submitting ? "Submitting…" : lastPart ? "Submit exam" : `Next: Part ${parts[partIndex + 1].part} →`}
+            {submitting ? "Submitting…" : byQuestion ? (lastQuestion ? "Finish" : "Next →") : lastPart ? "Submit exam" : `Next: Part ${parts[partIndex + 1].part} →`}
           </button>
         </div>
       </footer>
