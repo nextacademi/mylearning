@@ -154,3 +154,31 @@ html:has(.teacher-workspace)::-webkit-scrollbar,
 @media (prefers-reduced-motion: reduce) {
   .prize-cloud-name, .prize-dot, .prize-reveal, .prize-orb { animation: none; }
 }
+
+/* Model Test rich questions (components/exams/RichText.jsx): imported HTML
+   text and figures (SVG charts/diagrams, small tables). The figure classes
+   map to dashboard tokens, so figures follow light and dark mode. */
+.exam-rich p { margin: 0 0 0.6em; }
+.exam-rich p:last-child { margin-bottom: 0; }
+.exam-rich b, .exam-rich strong { font-weight: 600; }
+.exam-fig { color: var(--dash-ink); max-width: 620px; }
+.exam-fig svg { display: block; width: 100%; height: auto; }
+.exam-fig .row { display: flex; flex-wrap: wrap; gap: 20px; }
+.exam-fig .row svg { width: min(220px, 44%); }
+.exam-fig .scroll { overflow-x: auto; }
+.exam-fig .tb { border-collapse: collapse; margin: 4px 0 8px; font-size: 15px; max-width: 100%; }
+.exam-fig .tb th, .exam-fig .tb td { border: 1px solid var(--dash-border); padding: 6px 12px; text-align: center; }
+.exam-fig .tb th { background: var(--dash-page); font-weight: 600; }
+.exam-fig svg .ax { stroke: var(--dash-border); }
+.exam-fig svg .ak { stroke: var(--dash-muted); }
+.exam-fig svg .tx { fill: var(--dash-ink); }
+.exam-fig svg .mt { fill: var(--dash-muted); }
+.exam-fig svg .s1 { fill: var(--dash-deep-orange); }
+.exam-fig svg .s2 { fill: var(--dash-purple); }
+.exam-fig svg .s3 { fill: var(--dash-primary); }
+.exam-fig svg .s4 { fill: var(--dash-subtle); }
+.exam-fig svg .l1 { stroke: var(--dash-deep-orange); }
+.exam-fig svg .l2 { stroke: var(--dash-purple); }
+.exam-fig svg .bg { fill: var(--dash-card); }
+.exam-fig svg .pn { fill: var(--dash-page); }
+.exam-fig svg .ln { stroke: var(--dash-ink); }

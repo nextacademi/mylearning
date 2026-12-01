@@ -1,16 +1,23 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, CheckCircle2, Clock, MinusCircle, X, XCircle } from "lucide-react";
+import { Calculator, Check, ChevronDown, Clock, X } from "lucide-react";
 import { submitQuizAttempt } from "../../lib/exam-data";
-import { groupQuestionsByPassage } from "../../lib/exam-shared";
+import { cleanNumberInput, groupQuestionsByPassage, isAnswered, isNumberQuestion } from "../../lib/exam-shared";
 import { useConfirm } from "../ui/ConfirmDialog";
 import PassageBlock from "./PassageBlock";
+import ExamCalculator from "./ExamCalculator";
+import RichText, { QuestionFigure } from "./RichText";
 
-// Full-screen student exam + result screens for Model Test. Long reading
-// tests (passages + many questions) need a real workspace, not a small modal:
-// sticky top bar (progress, part jump, timer), one reading column, and a
-// sticky action bar.
+// Full-screen student exam + result screens for Model Test. Long tests
+// (reading passages, numeracy parts, many questions) need a real workspace,
+// not a small modal: sticky top bar (progress, part jump, timer), one
+// reading column, and a sticky action bar.
+//
+// Parts: a quiz's passages double as its parts. A passage with no body is a
+// plain part header (e.g. "Part 1 · No calculator"); `calculator: true` on it
+// offers the on-screen calculator. With `quiz.lockParts`, parts are taken in
+// order: moving on locks the finished part (like the WPLN test window).
 
 const LETTERS = "ABCDEFGH";
 const CARD = "rounded-2xl bg-card ring-1 ring-border-subtle shadow-[0_1px_2px_rgb(31_35_40/0.04),0_12px_32px_-18px_rgb(31_35_40/0.18)]";
@@ -45,15 +52,19 @@ function useCountdown(minutes, onExpire) {
 
 function formatClock(seconds) {
   if (seconds == null) return "";
-  const m = Math.floor(seconds / 60);
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
   const s = seconds % 60;
-  return `${m}:${String(s).padStart(2, "0")}`;
+  return h ? `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}` : `${m}:${String(s).padStart(2, "0")}`;
 }
 
 function scrollToId(id) {
   const reduce = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
   document.getElementById(id)?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
 }
+
+const partName = (group) => `Part ${group.part}${group.passage?.title ? ` · ${group.passage.title}` : ""}`;
+const hasPassageText = (passage) => Boolean(passage?.body?.trim());
 
 function TopBar({ title, subtitle, onClose, closeLabel, right, children }) {
   const titleRef = useRef(null);
@@ -80,6 +91,79 @@ function TopBar({ title, subtitle, onClose, closeLabel, right, children }) {
   );
 }
 
+// A part header without reading text ("Part 2 · Calculator").
+function PartHeader({ group, id }) {
+  const passage = group.passage;
+  return (
+    <div id={id} className="scroll-mt-4 border-b border-border-subtle pb-3">
+      <h3 className="flex items-center gap-2 text-lg font-semibold tracking-tight text-ink">
+        {passage.calculator && <Calculator className="h-4 w-4 text-primary" aria-hidden="true" />}
+        {partName(group)}
+      </h3>
+      {passage.instructions && <p className="mt-1 max-w-[65ch] text-pretty text-sm text-muted">{passage.instructions}</p>}
+    </div>
+  );
+}
+
+function QuestionText({ question, className = "" }) {
+  return (
+    <RichText
+      text={question.text}
+      html={question.html}
+      className={`text-pretty break-words text-[15px] font-medium leading-snug text-ink ${className}`}
+    />
+  );
+}
+
+function NumberAnswer({ question, number, value, onChange }) {
+  const inputId = `exam-answer-${question.id}`;
+  return (
+    <div className="sm:pl-10">
+      <label htmlFor={inputId} className="mb-1.5 block text-xs font-semibold text-muted">Your answer</label>
+      <div className="flex flex-wrap items-center gap-2">
+        {question.prefix && <span className="text-base font-semibold text-ink">{question.prefix}</span>}
+        <input
+          id={inputId}
+          type="text"
+          inputMode="decimal"
+          autoComplete="off"
+          spellCheck={false}
+          value={value ?? ""}
+          onChange={(e) => onChange(cleanNumberInput(e.target.value))}
+          aria-describedby={`${inputId}-note`}
+          aria-label={`Answer to question ${number}`}
+          className="h-12 w-44 rounded-xl border border-border-subtle bg-page px-3 text-lg font-semibold tabular-nums text-ink outline-none transition-[border-color,box-shadow] focus:border-primary focus:ring-2 focus:ring-primary/30"
+        />
+        {question.unit && <span className="text-base font-semibold text-ink">{question.unit}</span>}
+      </div>
+      <p id={`${inputId}-note`} className="mt-1.5 text-xs text-muted">Numbers only. You can type a decimal point (.) and a minus sign (-).</p>
+    </div>
+  );
+}
+
+function ChoiceAnswer({ question, chosen, onChange }) {
+  return (
+    <div className="grid gap-2 sm:pl-10">
+      {question.options.map((option, optIndex) => {
+        const checked = chosen === optIndex;
+        const { letter, label } = splitOption(option, optIndex);
+        return (
+          <label
+            key={optIndex}
+            className={`group flex cursor-pointer items-start gap-3 rounded-xl border px-3 py-2.5 text-sm transition-[background-color,border-color,box-shadow,transform] duration-200 active:scale-[0.995] has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-primary/40 ${checked ? "border-primary bg-active text-ink shadow-[0_6px_18px_-12px_rgb(255_45_45/0.55)]" : "border-border-subtle text-ink hover:border-red-line hover:bg-page"}`}
+          >
+            <input type="radio" name={question.id} className="sr-only" checked={checked} onChange={() => onChange(optIndex)} />
+            <span className={`grid h-6 w-6 shrink-0 place-items-center rounded-md text-[11px] font-semibold transition-colors duration-200 ${checked ? "bg-primary text-white" : "bg-page text-muted ring-1 ring-border-subtle group-hover:text-ink"}`} aria-hidden="true">
+              {letter}
+            </span>
+            <span className="min-w-0 break-words pt-0.5 leading-snug">{label}</span>
+          </label>
+        );
+      })}
+    </div>
+  );
+}
+
 // `submitAttempt` is injectable only so the screen can be exercised with
 // mocked grading; the dashboard always uses the real server-graded submit.
 export function TakeExam({ quiz, onClose, onSubmitted, submitAttempt = submitQuizAttempt }) {
@@ -87,18 +171,40 @@ export function TakeExam({ quiz, onClose, onSubmitted, submitAttempt = submitQui
   const [answers, setAnswers] = useState({});
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  const [partIndex, setPartIndex] = useState(0);
+  const [calculatorOpen, setCalculatorOpen] = useState(false);
+  const startedAt = useRef(0);
+  const mainRef = useRef(null);
+  useEffect(() => { startedAt.current = Date.now(); }, []);
+
   const groups = useMemo(() => groupQuestionsByPassage(quiz.questions, quiz.passages), [quiz.questions, quiz.passages]);
   const total = quiz.questions.length;
-  const answeredCount = quiz.questions.filter((q) => answers[q.id] !== undefined).length;
+  const answeredCount = quiz.questions.filter((q) => isAnswered(q, answers[q.id])).length;
   const unanswered = total - answeredCount;
   const parts = groups.filter((g) => g.passage);
+  const locked = Boolean(quiz.lockParts) && parts.length > 1;
+  const currentPart = locked ? parts[Math.min(partIndex, parts.length - 1)] : null;
+  const lastPart = !locked || partIndex >= parts.length - 1;
+  // In order: only the current part (questions before the first part go with Part 1).
+  const visibleGroups = locked ? groups.filter((g) => (g.part ? g.part === currentPart.part : partIndex === 0)) : groups;
+  const visibleQuestions = visibleGroups.flatMap((g) => g.items.map(({ question }) => question));
+  const partUnanswered = visibleQuestions.filter((q) => !isAnswered(q, answers[q.id])).length;
+  const calculatorAllowed = locked ? Boolean(currentPart?.passage?.calculator) : parts.some((g) => g.passage.calculator);
+
+  function setAnswer(questionId, value) {
+    setAnswers((current) => ({ ...current, [questionId]: value }));
+  }
 
   async function submit() {
     if (submitting) return;
     setSubmitting(true);
     setError("");
+    setCalculatorOpen(false);
     try {
-      const result = await submitAttempt(quiz.id, answers);
+      const elapsedSeconds = startedAt.current ? Math.round((Date.now() - startedAt.current) / 1000) : null;
+      // Blank number boxes ("", "-", ".") are not sent.
+      const sent = Object.fromEntries(quiz.questions.filter((q) => isAnswered(q, answers[q.id])).map((q) => [q.id, answers[q.id]]));
+      const result = await submitAttempt(quiz.id, sent, { elapsedSeconds });
       onSubmitted(result);
     } catch (e) {
       setError(e.message || "Unable to submit this exam.");
@@ -118,6 +224,21 @@ export function TakeExam({ quiz, onClose, onSubmitted, submitAttempt = submitQui
       if (!ok) return;
     }
     submit();
+  }
+
+  async function requestNextPart() {
+    if (submitting || lastPart) return;
+    const next = parts[partIndex + 1];
+    const ok = await confirm({
+      title: `Go to ${partName(next)}?`,
+      message: `${partUnanswered ? `${partUnanswered} question${partUnanswered === 1 ? " in this part is" : "s in this part are"} still unanswered. ` : ""}After you move on you cannot come back to Part ${currentPart.part}. The timer keeps running.`,
+      tone: "neutral",
+      confirmLabel: `Start Part ${next.part}`,
+    });
+    if (!ok) return;
+    setPartIndex((i) => i + 1);
+    if (!next.passage.calculator) setCalculatorOpen(false);
+    mainRef.current?.scrollTo({ top: 0 });
   }
 
   async function requestClose() {
@@ -143,34 +264,62 @@ export function TakeExam({ quiz, onClose, onSubmitted, submitAttempt = submitQui
     <div className="fixed inset-0 z-50 flex flex-col bg-page font-sans" role="dialog" aria-modal="true" aria-labelledby="exam-screen-title">
       <TopBar
         title={quiz.title}
-        subtitle={`${answeredCount} of ${total} answered · ${quiz.totalPoints} points`}
+        subtitle={locked
+          ? `${partName(currentPart)} · ${answeredCount} of ${total} answered`
+          : `${answeredCount} of ${total} answered · ${quiz.totalPoints} points`}
         onClose={requestClose}
         closeLabel="Leave exam"
-        right={quiz.timeLimitMinutes ? (
-          <span
-            role="timer"
-            aria-label={`Time left ${formatClock(secondsLeft)}`}
-            className={`flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-semibold tabular-nums ring-1 transition-colors duration-300 ${low ? "bg-active text-primary ring-red-line" : "bg-page text-ink ring-border-subtle"}`}
-          >
-            <Clock className={`h-4 w-4 ${critical ? "motion-safe:animate-pulse" : ""}`} aria-hidden="true" />
-            {formatClock(secondsLeft)}
-          </span>
-        ) : null}
+        right={(
+          <div className="flex shrink-0 items-center gap-2">
+            {calculatorAllowed && (
+              <button
+                type="button"
+                onClick={() => setCalculatorOpen((open) => !open)}
+                aria-pressed={calculatorOpen}
+                aria-label="Calculator"
+                className={`grid h-9 w-9 place-items-center rounded-xl ring-1 transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${calculatorOpen ? "bg-active text-primary ring-red-line" : "bg-page text-ink ring-border-subtle hover:text-primary"}`}
+              >
+                <Calculator className="h-4 w-4" aria-hidden="true" />
+              </button>
+            )}
+            {quiz.timeLimitMinutes ? (
+              <span
+                role="timer"
+                aria-label={`Time left ${formatClock(secondsLeft)}`}
+                className={`flex items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-semibold tabular-nums ring-1 transition-colors duration-300 ${low ? "bg-active text-primary ring-red-line" : "bg-page text-ink ring-border-subtle"}`}
+              >
+                <Clock className={`h-4 w-4 ${critical ? "motion-safe:animate-pulse" : ""}`} aria-hidden="true" />
+                {formatClock(secondsLeft)}
+              </span>
+            ) : null}
+          </div>
+        )}
       >
         <div className="h-1 bg-border-subtle/60" aria-hidden="true">
           <div className="h-full origin-left bg-primary transition-transform duration-300 ease-out" style={{ transform: `scaleX(${progress / 100})` }} />
         </div>
         {parts.length > 1 && (
           <nav aria-label="Parts" className="mx-auto flex max-w-3xl gap-2 overflow-x-auto px-4 py-2 [scrollbar-width:none] sm:px-6">
-            {parts.map((group) => {
-              const done = group.items.filter(({ question }) => answers[question.id] !== undefined).length;
+            {parts.map((group, index) => {
+              const done = group.items.filter(({ question }) => isAnswered(question, answers[question.id])).length;
               const complete = done === group.items.length;
+              const state = locked ? (index < partIndex ? "past" : index === partIndex ? "current" : "next") : null;
+              const chip = `flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors duration-200`;
+              if (locked) {
+                return (
+                  <span key={group.passage.id} aria-current={state === "current" ? "step" : undefined} className={`${chip} ${state === "current" ? "bg-ink text-card" : state === "past" ? "bg-success-soft text-success" : "bg-page text-subtle"}`}>
+                    {state === "past" && <Check className="h-3.5 w-3.5" aria-hidden="true" />}
+                    Part {group.part}
+                    {state !== "next" && <span className="tabular-nums opacity-70">{done}/{group.items.length}</span>}
+                  </span>
+                );
+              }
               return (
                 <button
                   key={group.passage.id}
                   type="button"
                   onClick={() => scrollToId(`exam-part-${group.part}`)}
-                  className={`flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 active:scale-[0.97] ${complete ? "bg-success-soft text-success" : "bg-page text-muted hover:text-ink"}`}
+                  className={`${chip} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 active:scale-[0.97] ${complete ? "bg-success-soft text-success" : "bg-page text-muted hover:text-ink"}`}
                 >
                   {complete && <Check className="h-3.5 w-3.5" aria-hidden="true" />}
                   Part {group.part}
@@ -182,47 +331,30 @@ export function TakeExam({ quiz, onClose, onSubmitted, submitAttempt = submitQui
         )}
       </TopBar>
 
-      <main className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+      <main ref={mainRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         <div className="mx-auto max-w-3xl space-y-8 px-4 pb-10 pt-6 sm:px-6 sm:pt-8">
-          {quiz.description && <p className="max-w-[65ch] text-pretty text-sm leading-relaxed text-muted">{quiz.description}</p>}
-          {groups.map((group, groupIndex) => (
-            <section key={group.passage?.id || `group-${groupIndex}`} id={group.part ? `exam-part-${group.part}` : undefined} className="scroll-mt-4 space-y-4">
-              <PassageBlock passage={group.passage} part={group.part} partCount={group.partCount} />
+          {quiz.description && partIndex === 0 && <p className="max-w-[65ch] whitespace-pre-line text-pretty text-sm leading-relaxed text-muted">{quiz.description}</p>}
+          {visibleGroups.map((group, groupIndex) => (
+            <section key={group.passage?.id || `group-${groupIndex}`} id={group.part && hasPassageText(group.passage) ? `exam-part-${group.part}` : undefined} className="scroll-mt-4 space-y-4">
+              {group.passage && (hasPassageText(group.passage)
+                ? <PassageBlock passage={group.passage} part={group.part} partCount={group.partCount} />
+                : <PartHeader group={group} id={`exam-part-${group.part}`} />)}
               {group.items.map(({ question, number }) => {
-                const chosen = answers[question.id];
+                const value = answers[question.id];
+                const done = isAnswered(question, value);
                 return (
                   <fieldset key={question.id} className={`${CARD} p-4 sm:p-5`}>
                     <legend className="sr-only">Question {number}</legend>
                     <div className="mb-3.5 flex items-start gap-3">
-                      <span className={`grid h-7 min-w-7 shrink-0 place-items-center rounded-lg px-1.5 text-xs font-semibold tabular-nums transition-colors duration-200 ${chosen !== undefined ? "bg-primary text-white" : "bg-page text-muted ring-1 ring-border-subtle"}`}>
+                      <span className={`grid h-7 min-w-7 shrink-0 place-items-center rounded-lg px-1.5 text-xs font-semibold tabular-nums transition-colors duration-200 ${done ? "bg-primary text-white" : "bg-page text-muted ring-1 ring-border-subtle"}`}>
                         {number}
                       </span>
-                      <p className="whitespace-pre-line text-pretty break-words pt-0.5 text-[15px] font-medium leading-snug text-ink">{question.text}</p>
+                      <QuestionText question={question} className="min-w-0 flex-1 pt-0.5" />
                     </div>
-                    <div className="grid gap-2 sm:pl-10">
-                      {question.options.map((option, optIndex) => {
-                        const checked = chosen === optIndex;
-                        const { letter, label } = splitOption(option, optIndex);
-                        return (
-                          <label
-                            key={optIndex}
-                            className={`group flex cursor-pointer items-start gap-3 rounded-xl border px-3 py-2.5 text-sm transition-[background-color,border-color,box-shadow,transform] duration-200 active:scale-[0.995] has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-primary/40 ${checked ? "border-primary bg-active text-ink shadow-[0_6px_18px_-12px_rgb(255_45_45/0.55)]" : "border-border-subtle text-ink hover:border-red-line hover:bg-page"}`}
-                          >
-                            <input
-                              type="radio"
-                              name={question.id}
-                              className="sr-only"
-                              checked={checked}
-                              onChange={() => setAnswers((current) => ({ ...current, [question.id]: optIndex }))}
-                            />
-                            <span className={`grid h-6 w-6 shrink-0 place-items-center rounded-md text-[11px] font-semibold transition-colors duration-200 ${checked ? "bg-primary text-white" : "bg-page text-muted ring-1 ring-border-subtle group-hover:text-ink"}`} aria-hidden="true">
-                              {letter}
-                            </span>
-                            <span className="min-w-0 break-words pt-0.5 leading-snug">{label}</span>
-                          </label>
-                        );
-                      })}
-                    </div>
+                    {question.figure && <QuestionFigure figure={question.figure} className="mb-4 sm:pl-10" />}
+                    {isNumberQuestion(question)
+                      ? <NumberAnswer question={question} number={number} value={value} onChange={(v) => setAnswer(question.id, v)} />
+                      : <ChoiceAnswer question={question} chosen={value} onChange={(v) => setAnswer(question.id, v)} />}
                   </fieldset>
                 );
               })}
@@ -231,22 +363,26 @@ export function TakeExam({ quiz, onClose, onSubmitted, submitAttempt = submitQui
         </div>
       </main>
 
+      {calculatorOpen && calculatorAllowed && <ExamCalculator onClose={() => setCalculatorOpen(false)} />}
+
       <footer className="shrink-0 border-t border-border-subtle bg-card">
         {error && <p className="mx-auto max-w-3xl px-4 pt-3 text-sm font-medium text-primary sm:px-6" role="alert">{error}</p>}
         <div className="mx-auto flex max-w-3xl items-center gap-3 px-4 py-3 sm:px-6">
           <p className="min-w-0 flex-1 text-xs text-muted" aria-live="polite">
-            {unanswered ? <><b className="font-semibold tabular-nums text-ink">{unanswered}</b> unanswered</> : <span className="font-semibold text-success">All questions answered</span>}
+            {(locked ? partUnanswered : unanswered)
+              ? <><b className="font-semibold tabular-nums text-ink">{locked ? partUnanswered : unanswered}</b> unanswered{locked ? " in this part" : ""}</>
+              : <span className="font-semibold text-success">{locked ? "Every question in this part answered" : "All questions answered"}</span>}
           </p>
           <button type="button" onClick={requestClose} disabled={submitting} className="hidden rounded-xl px-4 py-2.5 text-sm font-semibold text-muted transition-colors hover:text-ink sm:block">
             Leave
           </button>
           <button
             type="button"
-            onClick={requestSubmit}
+            onClick={lastPart ? requestSubmit : requestNextPart}
             disabled={submitting}
             className="rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-white shadow-[0_8px_20px_-10px_rgb(255_45_45/0.7)] transition-[background-color,transform] duration-200 hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2 active:scale-[0.98] disabled:opacity-50"
           >
-            {submitting ? "Submitting…" : "Submit exam"}
+            {submitting ? "Submitting…" : lastPart ? "Submit exam" : `Next: Part ${parts[partIndex + 1].part} →`}
           </button>
         </div>
       </footer>
@@ -254,91 +390,149 @@ export function TakeExam({ quiz, onClose, onSubmitted, submitAttempt = submitQui
   );
 }
 
-function ScoreRing({ percentage, passed }) {
-  const radius = 44;
-  const circumference = 2 * Math.PI * radius;
-  const value = Math.max(0, Math.min(100, percentage || 0));
+// ---------------------------------------------------------------------------
+// Result screen (student after submitting, and staff viewing one student's
+// attempt): score, time used, per-part boxes, then every question with the
+// student's answer (✓/✗), the correct answer and the worked explanation.
+// ---------------------------------------------------------------------------
+
+function answerText(question, detail) {
+  if (isNumberQuestion(question)) {
+    if (detail?.response == null || detail.response === "") return null;
+    return `${question.prefix || ""}${detail.response}${question.unit ? ` ${question.unit}` : ""}`;
+  }
+  const index = detail?.selectedOptionIndex;
+  if (index == null || !question.options?.[index]) return null;
+  const { letter, label } = splitOption(question.options[index], index);
+  return `${letter}. ${label}`;
+}
+
+function correctText(question, detail) {
+  if (isNumberQuestion(question)) {
+    if (detail?.correctAnswer == null || detail.correctAnswer === "") return "—";
+    return `${question.prefix || ""}${detail.correctAnswer}${question.unit ? ` ${question.unit}` : ""}`;
+  }
+  const index = detail?.correctOptionIndex;
+  if (index == null || !question.options?.[index]) return "—";
+  const { letter, label } = splitOption(question.options[index], index);
+  return `${letter}. ${label}`;
+}
+
+function timeUsedText(seconds) {
+  if (!(seconds > 0)) return "";
+  if (seconds < 60) return "Time used: less than a minute.";
+  return `Time used: about ${Math.round(seconds / 60)} min.`;
+}
+
+function ResultQuestion({ question, number, detail }) {
+  const given = answerText(question, detail);
+  const correct = Boolean(detail?.correct);
   return (
-    <div className="relative h-28 w-28 shrink-0">
-      <svg viewBox="0 0 100 100" className="h-full w-full -rotate-90" aria-hidden="true">
-        <circle cx="50" cy="50" r={radius} fill="none" strokeWidth="8" className="stroke-border-subtle" />
-        <circle
-          cx="50"
-          cy="50"
-          r={radius}
-          fill="none"
-          strokeWidth="8"
-          strokeLinecap="round"
-          strokeDasharray={circumference}
-          strokeDashoffset={circumference * (1 - value / 100)}
-          className={`${passed ? "stroke-success" : "stroke-primary"} transition-[stroke-dashoffset] duration-700 ease-out`}
-        />
-      </svg>
-      <span className="absolute inset-0 grid place-items-center text-xl font-semibold tabular-nums tracking-tight text-ink">{value}%</span>
-    </div>
+    <article className={`${CARD} p-4 sm:p-5`} aria-label={`Question ${number}, ${correct ? "correct" : given ? "wrong" : "not answered"}`}>
+      <p className="text-sm font-bold text-ink">Q{number}</p>
+      <p className={`mt-1.5 break-words text-[15px] font-semibold ${correct ? "text-success" : "text-primary"}`}>
+        {given ? `${given} ${correct ? "✓" : "✗"}` : "— (blank) ✗"}
+      </p>
+      <p className="mt-1 break-words text-[15px] font-bold text-ink">
+        <span className="sr-only">Correct answer: </span>{correctText(question, detail)}
+      </p>
+      {detail?.explanation && (
+        <RichText text={detail.explanation} html className="mt-2 max-w-[70ch] text-pretty break-words text-[15px] leading-relaxed text-ink/85" />
+      )}
+      <details className="group mt-3">
+        <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded-lg text-xs font-semibold text-muted transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 [&::-webkit-details-marker]:hidden">
+          <ChevronDown className="h-3.5 w-3.5 transition-transform duration-200 group-open:rotate-180" aria-hidden="true" />
+          <span className="group-open:hidden">Show question</span>
+          <span className="hidden group-open:inline">Hide question</span>
+        </summary>
+        <div className="mt-3 space-y-3 rounded-xl bg-page p-3 sm:p-4">
+          <QuestionText question={question} />
+          {question.figure && <QuestionFigure figure={question.figure} />}
+          {!isNumberQuestion(question) && (
+            <div className="grid gap-1.5">
+              {question.options.map((option, optIndex) => {
+                const isCorrect = optIndex === detail?.correctOptionIndex;
+                const isSelected = optIndex === detail?.selectedOptionIndex;
+                const { letter, label } = splitOption(option, optIndex);
+                return (
+                  <div
+                    key={optIndex}
+                    className={`flex items-start gap-3 rounded-xl px-3 py-2 text-sm ${isCorrect ? "bg-success-soft text-ink ring-1 ring-success/40" : isSelected ? "bg-active text-ink ring-1 ring-red-line" : "text-muted"}`}
+                  >
+                    <span className={`grid h-6 w-6 shrink-0 place-items-center rounded-md text-[11px] font-semibold ${isCorrect ? "bg-success text-white" : isSelected ? "bg-primary text-white" : "bg-card ring-1 ring-border-subtle"}`} aria-hidden="true">
+                      {letter}
+                    </span>
+                    <span className="min-w-0 flex-1 break-words pt-0.5 leading-snug">{label}</span>
+                    {(isCorrect || isSelected) && (
+                      <span className={`shrink-0 pt-0.5 text-[11px] font-semibold ${isCorrect ? "text-success" : "text-primary"}`}>
+                        {isCorrect && isSelected ? "Your answer ✓" : isCorrect ? "Correct answer" : "Your answer"}
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </details>
+    </article>
   );
 }
 
-export function ResultView({ quiz, result, onClose }) {
+// `studentName` overrides the name saved on the attempt (staff view).
+export function ResultView({ quiz, result, onClose, studentName }) {
   const [mistakesOnly, setMistakesOnly] = useState(false);
   const groups = useMemo(() => groupQuestionsByPassage(quiz.questions, quiz.passages), [quiz.questions, quiz.passages]);
   const details = useMemo(() => new Map((result.perQuestion || []).map((p) => [p.questionId, p])), [result.perQuestion]);
+  const name = studentName || result.studentName || "";
   const total = quiz.questions.length;
   const correctCount = quiz.questions.filter((q) => details.get(q.id)?.correct).length;
-  const blankCount = quiz.questions.filter((q) => !details.get(q.id)?.correct && details.get(q.id)?.selectedOptionIndex == null).length;
-  const wrongCount = total - correctCount - blankCount;
   const passed = (result.percentage || 0) >= PASS_PERCENT;
   const parts = groups.filter((g) => g.passage);
+  const timeUsed = timeUsedText(result.timeUsedSeconds);
   const shown = groups
     .map((g) => ({ ...g, items: mistakesOnly ? g.items.filter(({ question }) => !details.get(question.id)?.correct) : g.items }))
     .filter((g) => g.items.length);
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-page font-sans" role="dialog" aria-modal="true" aria-labelledby="exam-screen-title">
-      <TopBar title={quiz.title} subtitle="Result" onClose={onClose} closeLabel="Close result" />
+      <TopBar title={quiz.title} subtitle={name ? `Result · ${name}` : "Result"} onClose={onClose} closeLabel="Close result" />
 
       <main className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         <div className="mx-auto max-w-3xl space-y-8 px-4 pb-10 pt-6 sm:px-6 sm:pt-8">
           <section className={`${CARD} p-5 sm:p-7`} aria-label="Score">
-            <div className="flex flex-col items-center gap-5 text-center sm:flex-row sm:text-left">
-              <ScoreRing percentage={result.percentage} passed={passed} />
-              <div className="min-w-0 space-y-1.5">
-                <p className="text-xs font-medium text-muted">Your score</p>
-                <p className="text-4xl font-semibold tabular-nums tracking-tight text-ink">
-                  {result.score}<span className="text-xl font-medium text-subtle"> / {result.maxScore}</span>
-                </p>
-                <p className="flex flex-wrap justify-center gap-x-3 gap-y-1 text-xs font-medium text-muted sm:justify-start">
-                  <span className="inline-flex items-center gap-1"><CheckCircle2 className="h-3.5 w-3.5 text-success" aria-hidden="true" />{correctCount} correct</span>
-                  <span className="inline-flex items-center gap-1"><XCircle className="h-3.5 w-3.5 text-primary" aria-hidden="true" />{wrongCount} wrong</span>
-                  {blankCount > 0 && <span className="inline-flex items-center gap-1"><MinusCircle className="h-3.5 w-3.5 text-subtle" aria-hidden="true" />{blankCount} not answered</span>}
-                </p>
-                <p className={`text-xs font-semibold ${passed ? "text-success" : "text-primary"}`}>
-                  {passed ? `Above the ${PASS_PERCENT}% pass mark` : `Below the ${PASS_PERCENT}% pass mark`}
-                </p>
+            <p className="text-sm text-ink/80">{quiz.title} · Results{name ? ` · ${name}` : ""}</p>
+            <h3 className="mt-1 text-2xl font-semibold tracking-tight text-ink sm:text-3xl">Your score</h3>
+            <p className="mt-4 text-6xl font-bold tabular-nums leading-none tracking-tight text-ink">
+              {result.score}<span className="text-2xl font-semibold text-muted"> / {result.maxScore}</span>
+            </p>
+            {timeUsed && <p className="mt-3 text-base text-muted">{timeUsed}</p>}
+
+            <div className={`mt-5 grid gap-2 ${parts.length === 2 ? "grid-cols-3" : "grid-cols-2 sm:grid-cols-3"} ${parts.length > 2 ? "md:grid-cols-6" : ""}`}>
+              <div className="rounded-xl px-2 py-3 text-center ring-1 ring-border-subtle">
+                <span className="block text-xl font-bold tabular-nums text-ink sm:text-2xl">{result.score}/{result.maxScore}</span>
+                <span className="mt-1 block text-xs text-muted">Total</span>
               </div>
+              {parts.map((group) => {
+                const right = group.items.filter(({ question }) => details.get(question.id)?.correct).length;
+                return (
+                  <button
+                    key={group.passage.id}
+                    type="button"
+                    onClick={() => { setMistakesOnly(false); requestAnimationFrame(() => scrollToId(`result-part-${group.part}`)); }}
+                    className="rounded-xl px-2 py-3 text-center ring-1 ring-border-subtle transition-colors duration-200 hover:bg-page focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                  >
+                    <span className="block text-xl font-bold tabular-nums text-ink sm:text-2xl">{right}/{group.items.length}</span>
+                    <span className="mt-1 block text-xs text-muted">{partName(group)}</span>
+                  </button>
+                );
+              })}
             </div>
 
-            {parts.length > 1 && (
-              <div className="mt-6 grid grid-cols-2 gap-2 border-t border-border-subtle pt-5 sm:grid-cols-3 md:grid-cols-5">
-                {parts.map((group) => {
-                  const right = group.items.filter(({ question }) => details.get(question.id)?.correct).length;
-                  return (
-                    <button
-                      key={group.passage.id}
-                      type="button"
-                      onClick={() => { setMistakesOnly(false); requestAnimationFrame(() => scrollToId(`result-part-${group.part}`)); }}
-                      className="rounded-xl bg-page px-3 py-2.5 text-left transition-colors duration-200 hover:bg-active focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-                    >
-                      <span className="block text-[11px] font-medium text-muted">Part {group.part}</span>
-                      <span className="block text-base font-semibold tabular-nums text-ink">{right}/{group.items.length}</span>
-                      <span className="mt-1.5 block h-1 overflow-hidden rounded-full bg-border-subtle" aria-hidden="true">
-                        <span className={`block h-full origin-left rounded-full ${right === group.items.length ? "bg-success" : "bg-primary"}`} style={{ transform: `scaleX(${group.items.length ? right / group.items.length : 0})` }} />
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
+            <p className="mt-4 text-xs text-muted">
+              {correctCount} of {total} correct ·{" "}
+              <span className={`font-semibold ${passed ? "text-success" : "text-primary"}`}>{passed ? `above the ${PASS_PERCENT}% pass mark` : `below the ${PASS_PERCENT}% pass mark`}</span>
+            </p>
           </section>
 
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -363,48 +557,13 @@ export function ResultView({ quiz, result, onClose }) {
           )}
 
           {shown.map((group, groupIndex) => (
-            <section key={group.passage?.id || `group-${groupIndex}`} id={group.part ? `result-part-${group.part}` : undefined} className="scroll-mt-4 space-y-4">
-              <PassageBlock passage={group.passage} part={group.part} partCount={group.partCount} collapsible />
-              {group.items.map(({ question, number }) => {
-                const detail = details.get(question.id);
-                const state = detail?.correct ? "correct" : detail?.selectedOptionIndex == null ? "blank" : "wrong";
-                return (
-                  <article key={question.id} className={`${CARD} p-4 sm:p-5`}>
-                    <div className="mb-3.5 flex items-start gap-3">
-                      <span className={`grid h-7 min-w-7 shrink-0 place-items-center rounded-lg px-1.5 text-xs font-semibold tabular-nums ${state === "correct" ? "bg-success-soft text-success" : state === "wrong" ? "bg-active text-primary" : "bg-page text-muted ring-1 ring-border-subtle"}`}>
-                        {number}
-                      </span>
-                      <p className="min-w-0 flex-1 whitespace-pre-line text-pretty break-words pt-0.5 text-[15px] font-medium leading-snug text-ink">{question.text}</p>
-                      <span className={`shrink-0 rounded-md px-2 py-1 text-[11px] font-semibold ${state === "correct" ? "bg-success-soft text-success" : state === "wrong" ? "bg-active text-primary" : "bg-page text-muted"}`}>
-                        {state === "correct" ? "Correct" : state === "wrong" ? "Wrong" : "Not answered"}
-                      </span>
-                    </div>
-                    <div className="grid gap-1.5 sm:pl-10">
-                      {question.options.map((option, optIndex) => {
-                        const isCorrect = optIndex === detail?.correctOptionIndex;
-                        const isSelected = optIndex === detail?.selectedOptionIndex;
-                        const { letter, label } = splitOption(option, optIndex);
-                        return (
-                          <div
-                            key={optIndex}
-                            className={`flex items-start gap-3 rounded-xl px-3 py-2 text-sm ${isCorrect ? "bg-success-soft text-ink ring-1 ring-success/40" : isSelected ? "bg-active text-ink ring-1 ring-red-line" : "text-muted"}`}
-                          >
-                            <span className={`grid h-6 w-6 shrink-0 place-items-center rounded-md text-[11px] font-semibold ${isCorrect ? "bg-success text-white" : isSelected ? "bg-primary text-white" : "bg-page ring-1 ring-border-subtle"}`} aria-hidden="true">
-                              {letter}
-                            </span>
-                            <span className="min-w-0 flex-1 break-words pt-0.5 leading-snug">{label}</span>
-                            {(isCorrect || isSelected) && (
-                              <span className={`shrink-0 pt-0.5 text-[11px] font-semibold ${isCorrect ? "text-success" : "text-primary"}`}>
-                                {isCorrect && isSelected ? "Your answer ✓" : isCorrect ? "Correct answer" : "Your answer"}
-                              </span>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </article>
-                );
-              })}
+            <section key={group.passage?.id || `group-${groupIndex}`} id={group.part ? `result-part-${group.part}` : undefined} className="scroll-mt-4 space-y-3">
+              {group.passage && (hasPassageText(group.passage)
+                ? <PassageBlock passage={group.passage} part={group.part} partCount={group.partCount} collapsible />
+                : <h3 className="pt-2 text-2xl font-semibold tracking-tight text-ink">Part {group.part}</h3>)}
+              {group.items.map(({ question, number }) => (
+                <ResultQuestion key={question.id} question={question} number={number} detail={details.get(question.id)} />
+              ))}
             </section>
           ))}
         </div>

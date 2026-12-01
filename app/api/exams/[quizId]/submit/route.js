@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
 import { getAdminAuth, getAdminDb } from "../../../../../lib/firebase-admin";
 import { checkAndIssueCertificate } from "../../../../../lib/server/certificate-core";
+import { cleanNumberInput, isNumberQuestion, numbersMatch, parseNumberAnswer } from "../../../../../lib/exam-shared";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -42,23 +43,50 @@ export async function POST(request, context) {
       return NextResponse.json({ message: "You have already used all attempts for this exam." }, { status: 400 });
     }
 
-    const { answers } = await request.json();
-    const submitted = answers && typeof answers === "object" ? answers : {};
+    const { answers, elapsedSeconds } = await request.json();
+    const raw = answers && typeof answers === "object" ? answers : {};
 
     const keySnap = await db.collection("quizzes").doc(quizId).collection("answerKey").doc("key").get();
     const key = keySnap.exists ? keySnap.data() : { answers: {}, points: {} };
 
+    // Only answers to this quiz's own questions, in their expected shape: an
+    // option index for multiple choice, a cleaned number string for "number".
+    const submitted = {};
     let score = 0;
     const maxScore = quiz.totalPoints || 0;
     const perQuestion = (quiz.questions || []).map((question) => {
-      const correctOptionIndex = key.answers?.[question.id];
       const pointValue = key.points?.[question.id] || 1;
-      const selectedOptionIndex = submitted[question.id];
-      const correct = selectedOptionIndex === correctOptionIndex;
-      if (correct) score += pointValue;
-      return { questionId: question.id, selectedOptionIndex: selectedOptionIndex ?? null, correctOptionIndex, correct };
+      const explanation = key.explanations?.[question.id] || "";
+      const value = raw[question.id];
+      let row;
+      if (isNumberQuestion(question)) {
+        const response = typeof value === "string" || typeof value === "number" ? cleanNumberInput(value) : "";
+        const correctAnswer = key.answers?.[question.id];
+        const correct = numbersMatch(parseNumberAnswer(response), correctAnswer);
+        if (response) submitted[question.id] = response;
+        row = {
+          questionId: question.id,
+          response: parseNumberAnswer(response) != null ? response : null,
+          correctAnswer: key.answerDisplay?.[question.id] || String(correctAnswer ?? ""),
+          correct,
+        };
+      } else {
+        const correctOptionIndex = key.answers?.[question.id];
+        const selectedOptionIndex = Number.isInteger(value) && value >= 0 && value < (question.options?.length || 0) ? value : null;
+        if (selectedOptionIndex != null) submitted[question.id] = selectedOptionIndex;
+        row = { questionId: question.id, selectedOptionIndex, correctOptionIndex, correct: selectedOptionIndex === correctOptionIndex };
+      }
+      if (row.correct) score += pointValue;
+      return explanation ? { ...row, explanation } : row;
     });
     const percentage = maxScore ? Math.round((score / maxScore) * 100) : 0;
+    // Shown as "Time used" only; capped at the time limit (plus a minute of slack).
+    const limitSeconds = quiz.timeLimitMinutes > 0 ? quiz.timeLimitMinutes * 60 + 60 : 24 * 3600;
+    const timeUsedSeconds = Number.isFinite(Number(elapsedSeconds)) && Number(elapsedSeconds) > 0
+      ? Math.min(Math.round(Number(elapsedSeconds)), limitSeconds)
+      : null;
+    const profile = profileSnap.data();
+    const studentName = String(profile.displayName || profile.name || profile.email || "").slice(0, 120);
 
     const attemptRef = db.collection("quizAttempts").doc();
     const now = FieldValue.serverTimestamp();
@@ -68,12 +96,14 @@ export async function POST(request, context) {
       courseId: quiz.courseId,
       teacherId: quiz.teacherId,
       studentId,
+      studentName,
       attemptNumber: priorAttempts.size + 1,
       answers: submitted,
       score,
       maxScore,
       percentage,
       perQuestion,
+      timeUsedSeconds,
       status: "submitted",
       submittedAt: now,
       createdAt: now,
@@ -102,7 +132,7 @@ export async function POST(request, context) {
       console.error("[exam-submit] certificate check failed", { message: error?.message });
     });
 
-    return NextResponse.json({ attemptId: attemptRef.id, score, maxScore, percentage, perQuestion });
+    return NextResponse.json({ attemptId: attemptRef.id, score, maxScore, percentage, perQuestion, timeUsedSeconds, studentName });
   } catch (error) {
     console.error("[exam-submit] failed", { message: error?.message });
     return NextResponse.json({ message: "Unable to submit this exam right now." }, { status: 500 });

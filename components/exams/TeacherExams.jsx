@@ -10,9 +10,10 @@ import {
   subscribeQuizAttemptsForQuiz, subscribeQuizAttemptsForTeacher, subscribeTeacherQuizzes, updateQuiz,
 } from "../../lib/exam-data";
 import {
-  compareQuizTitles, MAX_OPTION_TEXT, MAX_OPTIONS, MAX_PASSAGE_BODY, MAX_PASSAGE_INSTRUCTIONS, MAX_PASSAGE_TITLE,
-  MAX_QUESTION_TEXT, MIN_OPTIONS, newPassageId,
+  compareQuizTitles, isNumberQuestion, MAX_EXPLANATION, MAX_OPTION_TEXT, MAX_OPTIONS, MAX_PASSAGE_BODY, MAX_PASSAGE_INSTRUCTIONS,
+  MAX_PASSAGE_TITLE, MAX_QUESTION_TEXT, MIN_OPTIONS, newPassageId, NUMBER_TYPE,
 } from "../../lib/exam-shared";
+import { ResultView } from "./ExamScreens";
 import { useToast } from "../ui/Toast";
 import { useConfirm } from "../ui/ConfirmDialog";
 import { SkeletonGrid } from "../ui/Skeleton";
@@ -65,8 +66,12 @@ function PassageEditor({ passage, index, onChange, onRemove }) {
         <textarea value={passage.instructions} onChange={setField("instructions")} rows={2} maxLength={MAX_PASSAGE_INSTRUCTIONS} className={FIELD} placeholder="Read the email and choose one word for each gap." />
       </label>
       <label className={LABEL}>
-        Passage text <span className="font-normal text-subtle">(leave a blank line between paragraphs)</span>
+        Passage text <span className="font-normal text-subtle">(leave a blank line between paragraphs; leave empty for a plain part header such as &quot;Part 2 · Calculator&quot;)</span>
         <textarea value={passage.body} onChange={setField("body")} rows={8} maxLength={MAX_PASSAGE_BODY} className={FIELD} />
+      </label>
+      <label className="flex items-center gap-2 text-xs font-bold text-muted">
+        <input type="checkbox" checked={passage.calculator === true} onChange={(e) => onChange(index, { ...passage, calculator: e.target.checked })} className="h-4 w-4 accent-[var(--dash-primary)]" />
+        Calculator allowed in this part
       </label>
     </div>
   );
@@ -75,6 +80,13 @@ function PassageEditor({ passage, index, onChange, onRemove }) {
 function QuestionEditor({ question, index, passages, onChange, onRemove, canRemove }) {
   function setField(field, value) {
     onChange(index, { ...question, [field]: value });
+  }
+  const isNumber = isNumberQuestion(question);
+  function setType(nextNumber) {
+    if (nextNumber === isNumber) return;
+    onChange(index, nextNumber
+      ? { ...question, type: NUMBER_TYPE, answer: "", answerDisplay: "", prefix: "", unit: "" }
+      : { ...question, type: undefined, options: question.options?.length >= MIN_OPTIONS ? question.options : ["", ""], correctOptionIndex: 0 });
   }
   function setOption(optIndex, value) {
     const options = question.options.map((opt, i) => (i === optIndex ? value : opt));
@@ -95,7 +107,13 @@ function QuestionEditor({ question, index, passages, onChange, onRemove, canRemo
       <div className="flex items-start justify-between gap-3">
         <label className={`${LABEL} flex-1`}>
           Question {index + 1}
-          <input value={question.text} onChange={(e) => setField("text", e.target.value)} required maxLength={MAX_QUESTION_TEXT} className={FIELD} placeholder="What is..." />
+          {question.html ? (
+            <textarea value={question.text} onChange={(e) => setField("text", e.target.value)} required rows={3} maxLength={MAX_QUESTION_TEXT} className={`${FIELD} font-mono text-xs`} />
+          ) : (
+            <input value={question.text} onChange={(e) => setField("text", e.target.value)} required maxLength={MAX_QUESTION_TEXT} className={FIELD} placeholder="What is..." />
+          )}
+          {question.html && <span className="font-normal text-subtle">Imported text with simple formatting (&lt;p&gt;, &lt;b&gt;).</span>}
+          {question.figure && <span className="font-normal text-subtle">Has an imported figure (chart, diagram or table), kept as it is.</span>}
         </label>
         {canRemove && (
           <button type="button" onClick={() => onRemove(index)} className="mt-6 rounded-lg p-1.5 text-muted hover:bg-active hover:text-primary" aria-label="Remove question">
@@ -103,6 +121,29 @@ function QuestionEditor({ question, index, passages, onChange, onRemove, canRemo
           </button>
         )}
       </div>
+      <div className="flex gap-1 rounded-xl bg-page p-1 text-xs font-bold" role="group" aria-label="Answer type">
+        {[[false, "Multiple choice"], [true, "Number answer"]].map(([value, label]) => (
+          <button key={label} type="button" aria-pressed={isNumber === value} onClick={() => setType(value)} className={`flex-1 rounded-lg px-3 py-1.5 ${isNumber === value ? "bg-card text-ink shadow-sm" : "text-muted hover:text-ink"}`}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {isNumber ? (
+        <div className="grid gap-3 sm:grid-cols-3">
+          <label className={LABEL}>
+            Correct answer
+            <input type="number" step="any" required value={question.answer ?? ""} onChange={(e) => onChange(index, { ...question, answer: e.target.value, answerDisplay: e.target.value })} className={FIELD} placeholder="68.70" />
+          </label>
+          <label className={LABEL}>
+            Before the box <span className="font-normal text-subtle">(e.g. $)</span>
+            <input value={question.prefix || ""} onChange={(e) => setField("prefix", e.target.value)} maxLength={20} className={FIELD} />
+          </label>
+          <label className={LABEL}>
+            Unit after the box <span className="font-normal text-subtle">(e.g. kg)</span>
+            <input value={question.unit || ""} onChange={(e) => setField("unit", e.target.value)} maxLength={20} className={FIELD} />
+          </label>
+        </div>
+      ) : (
       <div className="space-y-2">
         {question.options.map((option, optIndex) => (
           <div key={optIndex} className="flex items-center gap-2">
@@ -132,6 +173,11 @@ function QuestionEditor({ question, index, passages, onChange, onRemove, canRemo
           <button type="button" onClick={addOption} className="text-xs font-bold text-info hover:underline">+ Add option</button>
         )}
       </div>
+      )}
+      <label className={LABEL}>
+        Explanation <span className="font-normal text-subtle">(optional: shown with the result, after the student submits)</span>
+        <textarea value={question.explanation || ""} onChange={(e) => setField("explanation", e.target.value)} rows={2} maxLength={MAX_EXPLANATION} className={FIELD} placeholder="Notes: 50 + 10 + 5 + 2 = $67…" />
+      </label>
       <div className="flex flex-wrap gap-4">
         <label className={LABEL}>
           Points <span className="font-normal text-subtle">(default 1)</span>
@@ -233,6 +279,10 @@ export function QuizForm({ initial, courses, saving, error, onCancel, onSubmit }
           <input type="number" min="1" value={form.maxAttempts} onChange={set("maxAttempts")} className={FIELD} />
         </label>
       </div>
+      <label className="flex items-start gap-2 text-xs font-bold text-muted">
+        <input type="checkbox" checked={form.lockParts === true} onChange={(e) => setForm((c) => ({ ...c, lockParts: e.target.checked }))} className="mt-0.5 h-4 w-4 accent-[var(--dash-primary)]" />
+        <span>Take parts in order <span className="font-normal text-subtle">(each passage/part is one step; after moving to the next part, students cannot go back)</span></span>
+      </label>
 
       <div className="space-y-3">
         <p className="text-xs font-bold uppercase tracking-wider text-subtle">
@@ -265,34 +315,66 @@ export function QuizForm({ initial, courses, saving, error, onCancel, onSubmit }
   );
 }
 
+const attemptTime = (a) => a.submittedAt?.toMillis?.() || 0;
+
+// Per-part score for the Results table ("24/26"), from the attempt's graded rows.
+function partScores(quiz, attempt) {
+  const parts = (quiz.passages || []).filter((p) => quiz.questions.some((q) => q.passageId === p.id));
+  if (parts.length < 2) return [];
+  const correct = new Set((attempt.perQuestion || []).filter((r) => r.correct).map((r) => r.questionId));
+  return parts.map((p) => {
+    const ids = quiz.questions.filter((q) => q.passageId === p.id).map((q) => q.id);
+    return `${ids.filter((id) => correct.has(id)).length}/${ids.length}`;
+  });
+}
+
 function ResultsPanel({ quiz, teacherId, isManager, onClose }) {
   const [attempts, setAttempts] = useState([]);
+  const [viewing, setViewing] = useState(null);
   useEffect(() => {
     if (isManager) return subscribeQuizAttemptsForQuiz(quiz.id, setAttempts, () => {});
     return subscribeQuizAttemptsForTeacher(teacherId, quiz.id, setAttempts, () => {});
   }, [teacherId, quiz.id, isManager]);
+  const rows = useMemo(() => [...attempts].sort((a, b) => attemptTime(b) - attemptTime(a)), [attempts]);
+  const hasParts = rows.some((a) => partScores(quiz, a).length);
   return (
     <Dialog title={`Results — ${quiz.title}`} onClose={onClose} wide>
-      {!attempts.length ? (
+      {!rows.length ? (
         <p className="py-8 text-center text-sm text-muted">No submissions yet.</p>
       ) : (
-        <div className="overflow-hidden rounded-xl border border-border-subtle">
-          <table className="w-full text-left text-sm">
+        <div className="overflow-x-auto rounded-xl border border-border-subtle">
+          <table className="w-full min-w-[560px] text-left text-sm">
             <thead className="bg-page text-[10px] uppercase tracking-wider text-subtle">
-              <tr><th className="p-3">Student</th><th className="p-3">Attempt</th><th className="p-3 text-right">Score</th><th className="p-3 text-right">Percentage</th></tr>
+              <tr>
+                <th className="p-3">Student</th>
+                <th className="p-3">Attempt</th>
+                <th className="p-3 text-right">Score</th>
+                {hasParts && <th className="p-3 text-right">Parts</th>}
+                <th className="p-3 text-right">Time</th>
+                <th className="p-3"><span className="sr-only">Open</span></th>
+              </tr>
             </thead>
             <tbody>
-              {attempts.map((a) => (
+              {rows.map((a) => (
                 <tr key={a.id} className="border-t border-border-subtle">
-                  <td className="p-3 font-mono text-xs text-muted">{a.studentId}</td>
+                  <td className="p-3">
+                    {a.studentName ? <span className="font-semibold text-ink">{a.studentName}</span> : <span className="font-mono text-xs text-muted">{a.studentId}</span>}
+                  </td>
                   <td className="p-3 text-muted">#{a.attemptNumber || 1}</td>
-                  <td className="p-3 text-right font-bold text-ink">{a.score}/{a.maxScore}</td>
-                  <td className="p-3 text-right text-muted">{a.percentage}%</td>
+                  <td className="p-3 text-right"><b className="text-ink">{a.score}/{a.maxScore}</b> <span className="text-xs text-muted">{a.percentage}%</span></td>
+                  {hasParts && <td className="p-3 text-right text-xs tabular-nums text-muted">{partScores(quiz, a).join(" · ") || "—"}</td>}
+                  <td className="p-3 text-right text-xs text-muted">{a.timeUsedSeconds > 0 ? `${Math.max(1, Math.round(a.timeUsedSeconds / 60))} min` : "—"}</td>
+                  <td className="p-3 text-right">
+                    <button type="button" onClick={() => setViewing(a)} className="rounded-lg border border-border-subtle px-3 py-1.5 text-xs font-bold text-ink hover:bg-page">View answers</button>
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
+      )}
+      {viewing && (
+        <ResultView quiz={quiz} result={viewing} studentName={viewing.studentName || viewing.studentId} onClose={() => setViewing(null)} />
       )}
     </Dialog>
   );
@@ -356,8 +438,16 @@ export default function TeacherExams({ teacherId, isManager = false }) {
       description: quiz.description || "",
       timeLimitMinutes: quiz.timeLimitMinutes || "",
       maxAttempts: String(quiz.maxAttempts || 1),
+      lockParts: quiz.lockParts === true,
       passages: quiz.passages || [],
-      questions: quiz.questions.map((q) => ({ ...q, points: key.points?.[q.id] || 1, correctOptionIndex: key.answers?.[q.id] ?? 0 })),
+      questions: quiz.questions.map((q) => ({
+        ...q,
+        points: key.points?.[q.id] || 1,
+        explanation: key.explanations?.[q.id] || "",
+        ...(isNumberQuestion(q)
+          ? { answer: key.answers?.[q.id] ?? "", answerDisplay: key.answerDisplay?.[q.id] || "" }
+          : { correctOptionIndex: key.answers?.[q.id] ?? 0 }),
+      })),
     });
   }
   function close() {
@@ -369,7 +459,12 @@ export default function TeacherExams({ teacherId, isManager = false }) {
     setSaving(true);
     setError("");
     try {
-      const payload = { ...form, questions: form.questions.map((q) => ({ ...q, correctOptionIndex: Number(q.correctOptionIndex) })) };
+      const payload = {
+        ...form,
+        questions: form.questions.map((q) => (isNumberQuestion(q)
+          ? { ...q, answer: Number(q.answer) }
+          : { ...q, correctOptionIndex: Number(q.correctOptionIndex) })),
+      };
       if (editing) await updateQuiz(editing.id, editing.ownerTeacherId || teacherId, payload);
       else await createQuiz(teacherId, payload);
       close();
