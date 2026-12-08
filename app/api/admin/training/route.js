@@ -4,6 +4,7 @@ import { getAdminAuth, getAdminDb } from "../../../../lib/firebase-admin";
 import { getCachedUserSnapshot } from "../../../../lib/server/cached-profile";
 import { INSTRUCTOR_ROLES, isInstructorRole } from "../../../../lib/server/instructor-roles";
 import { loadTrainingCategories } from "../../../../lib/server/training-categories";
+import { coursePricing, roundMoney } from "../../../../lib/course-fees";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -118,6 +119,7 @@ function courseRow(course, teachers, classes, enrollments) {
     thumbnailPath: course.thumbnailPath || "",
     price: typeof course.price === "number" ? course.price : 0,
     discountPrice: typeof course.discountPrice === "number" ? course.discountPrice : null,
+    discountAmount: typeof course.discountAmount === "number" ? course.discountAmount : null,
     currency: "SGD",
     teacherIds,
     teachers: teacherIds.map((teacherId) => teachers.get(teacherId)).filter(Boolean),
@@ -213,14 +215,25 @@ function courseFields(body) {
 
   const price = numberOrNull(body.price) ?? 0;
   if (price < 0) throw new Error("Course price cannot be negative.");
-  const discountPrice =
-    body.discountPrice === "" || body.discountPrice === null || body.discountPrice === undefined
-      ? null
-      : numberOrNull(body.discountPrice);
-  if (discountPrice !== null) {
-    if (discountPrice < 0) throw new Error("Discount price cannot be negative.");
-    if (discountPrice > price) throw new Error("Discount price cannot be greater than the course price.");
+  // The discount is the S$ amount off the price. The Training form sends
+  // `discountAmount`; a caller that still sends only the old, ambiguous
+  // `discountPrice` (the AI assistant's update patch, say) is read the same
+  // way existing trainings are (lib/course-fees.js). `discountPrice` is
+  // still written, as the price after discount, for anything that reads it.
+  let discountAmount;
+  if ("discountAmount" in body) {
+    discountAmount = numberOrNull(body.discountAmount);
+    if (discountAmount !== null) {
+      if (discountAmount < 0) throw new Error("Discount cannot be negative.");
+      if (discountAmount > price) throw new Error("Discount cannot be more than the course price.");
+    }
+  } else {
+    const legacy = numberOrNull(body.discountPrice);
+    if (legacy !== null && legacy < 0) throw new Error("Discount cannot be negative.");
+    discountAmount = legacy === null ? null : coursePricing({ price, discountPrice: legacy }).discount;
   }
+  discountAmount = discountAmount ? roundMoney(discountAmount) : null;
+  const discountPrice = discountAmount === null ? null : roundMoney(price - discountAmount);
   // Pricing is fixed to a single currency — not a client-editable field.
   const currency = "SGD";
 
@@ -241,6 +254,7 @@ function courseFields(body) {
     thumbnailUrl: text(body.thumbnailUrl, 2000),
     thumbnailPath: text(body.thumbnailPath, 2000),
     price,
+    discountAmount,
     discountPrice,
     currency,
     startDate: text(body.startDate, 20),

@@ -4,6 +4,7 @@ import EnrollmentManager from "./EnrollmentManager";
 import PersonPicker from "../ui/PersonPicker";
 import { stopEnterSubmit } from "../../lib/ui/keyboard";
 import { subscribeActiveCertificateTemplates } from "../../lib/achievement-data";
+import { coursePricing } from "../../lib/course-fees";
 
 const statuses = ["Draft", "Upcoming", "Active", "Completed", "Archived"];
 const levels = ["Beginner", "Intermediate", "Advanced"];
@@ -48,9 +49,9 @@ function Field({ label, ...props }) {
     </label>
   );
 }
-function PriceField({ label, value, onChange, currency, error }) {
+function PriceField({ label, hint, value, onChange, currency, error }) {
   return (
-    <label className="grid gap-1 text-xs font-bold text-muted">
+    <label className="grid content-start gap-1 text-xs font-bold text-muted">
       {label}
       <span className="relative block">
         <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm font-semibold text-subtle">
@@ -67,7 +68,11 @@ function PriceField({ label, value, onChange, currency, error }) {
           className={`w-full rounded-xl border px-3 py-2.5 pl-7 text-sm font-normal outline-none focus:ring-2 focus:ring-primary ${error ? "border-primary" : "border-border-subtle"}`}
         />
       </span>
-      {error && <span className="text-[11px] font-semibold text-primary">{error}</span>}
+      {error ? (
+        <span className="text-[11px] font-semibold text-primary">{error}</span>
+      ) : (
+        hint && <span className="text-[11px] font-normal text-subtle">{hint}</span>
+      )}
     </label>
   );
 }
@@ -111,18 +116,18 @@ export default function TrainingForm({
   const recent = recentThumbnails(courses, form.category);
 
   const priceNum = form.price === "" ? null : Number(form.price);
-  const discountNum = form.discountPrice === "" ? null : Number(form.discountPrice);
+  const discountNum = form.discountAmount === "" || form.discountAmount === undefined ? null : Number(form.discountAmount);
   const priceError = priceNum !== null && priceNum < 0 ? "Price cannot be negative." : null;
   const discountError =
     discountNum !== null && discountNum < 0
-      ? "Discount price cannot be negative."
+      ? "Discount cannot be negative."
       : discountNum !== null && priceNum !== null && discountNum > priceNum
-        ? "Discount price cannot be greater than course price."
+        ? "Discount cannot be more than the course price."
         : null;
-  const discountPercent =
-    priceNum !== null && priceNum > 0 && discountNum !== null && discountNum >= 0 && discountNum <= priceNum
-      ? Math.round(((priceNum - discountNum) / priceNum) * 100)
-      : null;
+  // The same formula the invoice uses (lib/course-fees.js), shown live so
+  // the admin sees exactly what an enrolled student will be billed.
+  const pricing = priceNum !== null && !priceError && !discountError ? coursePricing({ price: priceNum, discountAmount: discountNum ?? 0 }) : null;
+  const money = (value) => `${currencySymbols[form.currency] || ""}${value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
   return (
     <form onSubmit={onSubmit} className="space-y-4">
@@ -239,15 +244,23 @@ export default function TrainingForm({
 
       <Section title="Pricing">
         <PriceField label="Course Price" value={form.price} onChange={set("price")} currency={form.currency} error={priceError} />
-        <PriceField label="Discount Price (optional)" value={form.discountPrice} onChange={set("discountPrice")} currency={form.currency} error={discountError} />
-        {(priceNum === 0 || (discountPercent !== null && discountPercent > 0)) && (
+        <PriceField
+          label="Discount — amount off (optional)"
+          hint="The S$ amount taken off the course price, not the price after discount."
+          value={form.discountAmount ?? ""}
+          onChange={set("discountAmount")}
+          currency={form.currency}
+          error={discountError}
+        />
+        {pricing && (
           <div className="col-span-full">
-            {priceNum === 0 ? (
+            {pricing.fee === 0 || pricing.finalFee === 0 ? (
               <p className="text-xs font-semibold text-success">This training is Free.</p>
             ) : (
-              <p className="text-xs font-semibold text-success">
-                {discountPercent}% off — save {currencySymbols[form.currency] || ""}
-                {(priceNum - discountNum).toLocaleString()}
+              <p data-testid="student-pays" className="rounded-xl bg-page px-3 py-2 text-xs font-semibold text-ink">
+                Course price {money(pricing.fee)}
+                {pricing.discount > 0 && <span className="text-success"> − discount {money(pricing.discount)} ({pricing.percentOff}% off)</span>}
+                {" = "}student pays <b>{money(pricing.finalFee)}</b>
               </p>
             )}
           </div>

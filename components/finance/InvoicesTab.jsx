@@ -428,7 +428,7 @@ export default function InvoicesTab() {
                 <input type="number" min="0" step="0.01" value={createForm.amount} onChange={(e) => setCreateForm({ ...createForm, amount: e.target.value })} className="rounded-xl border border-border-subtle px-3 py-2 text-sm font-normal" />
               </label>
               <label className="grid gap-1 text-xs font-bold text-muted">
-                Discount
+                Discount (S$ off)
                 <input type="number" min="0" step="0.01" value={createForm.discount} onChange={(e) => setCreateForm({ ...createForm, discount: e.target.value })} className="rounded-xl border border-border-subtle px-3 py-2 text-sm font-normal" />
               </label>
               <label className="grid gap-1 text-xs font-bold text-muted">
@@ -481,7 +481,7 @@ export default function InvoicesTab() {
                 <input type="number" min="0" step="0.01" value={editForm.amount} onChange={(e) => setEditForm({ ...editForm, amount: e.target.value })} className="rounded-xl border border-border-subtle px-3 py-2 text-sm font-normal" />
               </label>
               <label className="grid gap-1 text-xs font-bold text-muted">
-                Discount
+                Discount (S$ off)
                 <input type="number" min="0" step="0.01" value={editForm.discount} onChange={(e) => setEditForm({ ...editForm, discount: e.target.value })} className="rounded-xl border border-border-subtle px-3 py-2 text-sm font-normal" />
               </label>
               <label className="grid gap-1 text-xs font-bold text-muted">

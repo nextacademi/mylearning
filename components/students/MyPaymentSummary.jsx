@@ -11,6 +11,7 @@ import { downloadInvoicePdf } from "../../lib/services/finance-service";
 import { downloadManualInvoicePdf } from "../../lib/services/invoice-service";
 import { StatusBadge } from "../data-table/DataTable";
 import { SkeletonBar } from "../ui/Skeleton";
+import { enrollmentTotals } from "../../lib/course-fees";
 
 // Perceived-speed only — mirrors the real enrollment section below (header
 // + status badge + the 6-tile fee/paid/due grid + the "Payment History"
@@ -225,12 +226,13 @@ export default function MyPaymentSummary() {
     <div className="space-y-4">
       <UpcomingClasses enrollments={enrollments} />
       {enrollments.map((enrollment) => {
-        const trainingFee = Number(enrollment.trainingFee) || 0;
-        const discount = Number(enrollment.discount) || 0;
-        const finalFee = Number(enrollment.finalFee) || 0;
-        const totalPaid = Number(enrollment.totalPaid) || 0;
-        const dueAmount = Number.isFinite(enrollment.dueAmount) ? enrollment.dueAmount : Math.max(0, finalFee - totalPaid);
-        const paymentStatus = enrollment.paymentStatus || "Unpaid";
+        const totals = enrollmentTotals(enrollment);
+        const trainingFee = totals.subtotal;
+        const discount = totals.discount;
+        const finalFee = totals.total;
+        const totalPaid = totals.paid;
+        const dueAmount = totals.due;
+        const paymentStatus = enrollment.paymentStatus || totals.status;
         const expanded = expandedId === enrollment.id;
         const myPaymentsForThis = payments.filter((item) => item.enrollmentId === enrollment.id);
 

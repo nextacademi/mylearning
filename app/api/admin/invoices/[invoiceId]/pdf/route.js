@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getAdminAuth, getAdminDb } from "../../../../../../lib/firebase-admin";
 import { getCachedUserSnapshot } from "../../../../../../lib/server/cached-profile";
 import { buildInvoicePdf } from "../../../../../../lib/server/invoice-pdf";
+import { invoiceTotals } from "../../../../../../lib/course-fees";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -43,6 +44,7 @@ export async function GET(request, context) {
     const payments = paymentsSnap.docs
       .map((doc) => doc.data())
       .sort((left, right) => (right.paymentDate || "").localeCompare(left.paymentDate || ""));
+    const totals = invoiceTotals({ fee: invoice.subtotal, discount: invoice.discount, paid: invoice.paidAmount });
 
     const bytes = await buildInvoicePdf(
       {
@@ -60,14 +62,14 @@ export async function GET(request, context) {
           {
             description: invoice.description || invoice.invoiceType || "Invoice item",
             sub: invoice.description && invoice.invoiceType ? invoice.invoiceType : "",
-            amount: invoice.subtotal,
+            amount: totals.subtotal,
           },
         ],
-        subtotal: invoice.subtotal,
-        discount: invoice.discount,
-        total: invoice.totalAmount,
-        paid: invoice.paidAmount,
-        due: invoice.dueAmount,
+        subtotal: totals.subtotal,
+        discount: totals.discount,
+        total: totals.total,
+        paid: totals.paid,
+        due: totals.due,
         payments: payments.map((payment) => ({
           date: payment.paymentDate,
           method: payment.paymentMethod,

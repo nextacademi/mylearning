@@ -10,6 +10,7 @@ import WordImportModal from "../word-import/WordImportModal";
 import { useConfirm } from "../ui/ConfirmDialog";
 import { addTrainingCategory, createCourse, deleteTrainingCategory, loadTraining, updateCourse } from "../../lib/services/training-service";
 import { uploadCourseThumbnail } from "../../lib/teacher-training";
+import { coursePricing } from "../../lib/course-fees";
 
 const COURSE_STATUS_TONE = { Active: "green", Upcoming: "blue", Draft: "orange", Completed: "gray", Archived: "gray", Cancelled: "red" };
 
@@ -86,7 +87,7 @@ const blank = {
   thumbnailUrl: "",
   thumbnailPath: "",
   price: "",
-  discountPrice: "",
+  discountAmount: "",
   currency: "SGD",
   startDate: "",
   endDate: "",
@@ -122,25 +123,20 @@ const formatMoney = (value, currency) => `${currencySymbols[currency] || ""}${Nu
 // Shared by both the Teacher and Admin/Director training cards so the
 // price line stays identical everywhere it's shown.
 function PriceLine({ course }) {
-  const price = Number(course.price) || 0;
-  const discount =
-    course.discountPrice !== null && course.discountPrice !== undefined && course.discountPrice !== ""
-      ? Number(course.discountPrice)
-      : null;
-  if (price === 0) {
+  const { fee, discount, finalFee, percentOff } = coursePricing(course);
+  if (fee === 0) {
     return <span className="text-sm font-bold text-success">Free</span>;
   }
-  if (discount !== null && discount >= 0 && discount < price) {
-    const percentOff = Math.round(((price - discount) / price) * 100);
+  if (discount > 0) {
     return (
       <span className="flex flex-wrap items-baseline gap-2">
-        <span className="text-sm font-bold text-ink">{formatMoney(discount, course.currency)}</span>
-        <span className="text-xs text-subtle line-through">{formatMoney(price, course.currency)}</span>
-        <span className="text-[10px] font-bold text-success">{percentOff}% OFF</span>
+        <span className="text-sm font-bold text-ink">{formatMoney(finalFee, course.currency)}</span>
+        <span className="text-xs text-subtle line-through">{formatMoney(fee, course.currency)}</span>
+        <span className="text-[10px] font-bold text-success">{formatMoney(discount, course.currency)} off · {percentOff}%</span>
       </span>
     );
   }
-  return <span className="text-sm font-bold text-ink">{formatMoney(price, course.currency)}</span>;
+  return <span className="text-sm font-bold text-ink">{formatMoney(fee, course.currency)}</span>;
 }
 
 function Dialog({ title, children, close }) {
@@ -450,7 +446,7 @@ export default function TrainingManagement({ role }) {
             thumbnailUrl: course.thumbnailUrl || "",
             thumbnailPath: course.thumbnailPath || "",
             price: course.price ?? "",
-            discountPrice: course.discountPrice ?? "",
+            discountAmount: coursePricing(course).discount || "",
             currency: "SGD",
             startDate: course.startDate || "",
             endDate: course.endDate || "",
