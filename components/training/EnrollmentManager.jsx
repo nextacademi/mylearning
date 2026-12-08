@@ -60,6 +60,33 @@ function Dialog({ title, children, close }) {
   );
 }
 
+const digitsOnly = (value) => String(value || "").replace(/\D/g, "");
+
+// Only treat the query as a phone number when it looks like one (digits plus
+// spaces, dashes, dots, parentheses or a leading +), so a name search never
+// matches on stray digits.
+const PHONE_QUERY = /^\+?[\d\s\-().]+$/;
+
+// Partial phone match that ignores formatting and a leading +65 country code:
+// "+65 9123-4567", "6591234567", "9123 4567" and "4567" all find +6591234567,
+// and also a phone stored without the country code.
+function matchesPhone(phone, query) {
+  if (!phone || !PHONE_QUERY.test(query)) return false;
+  const phoneDigits = digitsOnly(phone);
+  let queryDigits = digitsOnly(query);
+  if (queryDigits.startsWith("65") && (query.startsWith("+") || queryDigits.length > 8)) {
+    queryDigits = queryDigits.slice(2);
+  }
+  return queryDigits.length > 0 && phoneDigits.includes(queryDigits);
+}
+
+function studentMatches(student, rawQuery) {
+  const query = rawQuery.trim().toLowerCase();
+  if (!query) return true;
+  const text = `${student.displayName} ${student.email} ${student.userId} ${student.phone || ""}`.toLowerCase();
+  return text.includes(query) || matchesPhone(student.phone, query);
+}
+
 function EnrollStudentModal({ allStudents, capacityFull, onEnroll, close }) {
   const [search, setSearch] = useState("");
   const [busyId, setBusyId] = useState("");
@@ -68,9 +95,7 @@ function EnrollStudentModal({ allStudents, capacityFull, onEnroll, close }) {
   // so the same student can't be enrolled twice.
   const [enrolledIds, setEnrolledIds] = useState([]);
 
-  const filtered = allStudents.filter((student) =>
-    `${student.displayName} ${student.email} ${student.userId}`.toLowerCase().includes(search.trim().toLowerCase()),
-  );
+  const filtered = allStudents.filter((student) => studentMatches(student, search));
 
   async function handleEnroll(student) {
     setBusyId(student.id);
@@ -99,7 +124,7 @@ function EnrollStudentModal({ allStudents, capacityFull, onEnroll, close }) {
           value={search}
           onChange={(event) => setSearch(event.target.value)}
           onKeyDown={stopEnterSubmit}
-          placeholder="Search by name, student ID, or email"
+          placeholder="Search by name, student ID, email, or phone"
           className="w-full rounded-xl border border-border-subtle bg-page py-2 pl-9 pr-3 text-sm outline-none focus:ring-2 focus:ring-primary"
         />
       </label>
@@ -120,7 +145,9 @@ function EnrollStudentModal({ allStudents, capacityFull, onEnroll, close }) {
                     <span className="shrink-0 rounded-full bg-info-soft px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide text-info">Guest</span>
                   )}
                 </b>
-                <span className="text-muted">{student.userId} · {student.email}</span>
+                <span className="text-muted">
+                  {[student.userId, student.email, student.phone].filter(Boolean).join(" · ")}
+                </span>
               </div>
               {enrolledIds.includes(student.id) ? (
                 <span className="shrink-0 rounded-full bg-success-soft px-3 py-1.5 text-[10px] font-bold text-success">Enrolled</span>
