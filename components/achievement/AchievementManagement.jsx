@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Award, BadgeCheck, FileCheck2, LayoutTemplate, ShieldCheck, Trophy, Upload } from "lucide-react";
+import { Award, BadgeCheck, FileCheck2, LayoutTemplate, ShieldCheck, Trash2, Trophy, Upload, X } from "lucide-react";
 import StatCard from "../finance/StatCard";
 import DataTable, { StatusBadge } from "../data-table/DataTable";
 import {
@@ -151,23 +151,32 @@ function TemplatesTab({ templates, loading, onChanged }) {
   const [file, setFile] = useState(null);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
-  const currentBackground = editing && editing !== "new" ? templates.find((t) => t.id === editing)?.backgroundUrl || "" : "";
+  const [uploadProgress, setUploadProgress] = useState(null);
+  const [removeBackground, setRemoveBackground] = useState(false);
+  const savedBackground = editing && editing !== "new" ? templates.find((t) => t.id === editing)?.backgroundUrl || "" : "";
+  const currentBackground = removeBackground ? "" : savedBackground;
 
   function openNew() {
     setEditing("new");
     setForm(blankTemplate);
     setFile(null);
+    setRemoveBackground(false);
+    setUploadProgress(null);
     setMessage("");
   }
   function openEdit(template) {
     setEditing(template.id);
     setForm({ name: template.name, description: template.description || "", templateCode: template.templateCode, type: template.type, config: template.config || {} });
     setFile(null);
+    setRemoveBackground(false);
+    setUploadProgress(null);
     setMessage("");
   }
   function close() {
     setEditing(null);
     setFile(null);
+    setRemoveBackground(false);
+    setUploadProgress(null);
   }
 
   async function save() {
@@ -183,8 +192,11 @@ function TemplatesTab({ templates, loading, onChanged }) {
         await updateTemplate({ id, ...form });
       }
       if (file) {
-        const { backgroundUrl, backgroundPath } = await uploadTemplateBackground(id, file);
+        setUploadProgress(0);
+        const { backgroundUrl, backgroundPath } = await uploadTemplateBackground(id, file, setUploadProgress);
         await updateTemplate({ id, backgroundUrl, backgroundPath });
+      } else if (removeBackground && savedBackground) {
+        await updateTemplate({ id, backgroundUrl: "", backgroundPath: "" });
       }
       setMessage(editing === "new" ? "Template created." : "Template updated.");
       close();
@@ -193,6 +205,7 @@ function TemplatesTab({ templates, loading, onChanged }) {
       setMessage(error.message || "Unable to save the template.");
     } finally {
       setSaving(false);
+      setUploadProgress(null);
     }
   }
   async function toggleStatus(template) {
@@ -331,14 +344,51 @@ function TemplatesTab({ templates, loading, onChanged }) {
                     Current: {isPdfUrl(currentBackground) ? "PDF design uploaded" : "image uploaded"}
                   </span>
                 )}
+                {!file && removeBackground && (
+                  <span className="text-[11px] font-semibold text-red-600">Design will be removed when you click Save Template</span>
+                )}
+                {uploadProgress !== null && (
+                  <span className="mt-2 w-full">
+                    <span className="block h-2 w-full overflow-hidden rounded-full bg-border-subtle">
+                      <span className="block h-full rounded-full bg-primary transition-all" style={{ width: `${uploadProgress}%` }} />
+                    </span>
+                    <span className="mt-1 block text-[11px] font-bold text-primary">
+                      {uploadProgress < 100 ? `Uploading… ${uploadProgress}%` : "Upload complete — saving…"}
+                    </span>
+                  </span>
+                )}
               </span>
               <input
                 type="file"
                 accept="image/png,image/jpeg,image/webp,application/pdf"
-                onChange={(e) => setFile(e.target.files?.[0] || null)}
+                disabled={saving}
+                onClick={(e) => { e.currentTarget.value = ""; }}
+                onChange={(e) => {
+                  setFile(e.target.files?.[0] || null);
+                  setRemoveBackground(false);
+                }}
                 className="sr-only"
               />
             </label>
+            {!saving && (file || currentBackground || removeBackground) && (
+              <div className="-mt-1 flex flex-wrap justify-end gap-2">
+                {file && (
+                  <button type="button" onClick={() => setFile(null)} className="inline-flex items-center gap-1 rounded-lg border border-border-subtle px-3 py-1.5 text-xs font-bold text-muted hover:text-ink">
+                    <X className="h-3.5 w-3.5" /> Remove selected file
+                  </button>
+                )}
+                {!file && currentBackground && (
+                  <button type="button" onClick={() => setRemoveBackground(true)} className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-3 py-1.5 text-xs font-bold text-red-600 hover:bg-red-50">
+                    <Trash2 className="h-3.5 w-3.5" /> Delete uploaded design
+                  </button>
+                )}
+                {!file && removeBackground && (
+                  <button type="button" onClick={() => setRemoveBackground(false)} className="inline-flex items-center gap-1 rounded-lg border border-border-subtle px-3 py-1.5 text-xs font-bold text-muted hover:text-ink">
+                    Undo
+                  </button>
+                )}
+              </div>
+            )}
             {form.config?.layout === "design" && (
               <div className="space-y-2 rounded-xl bg-page p-3">
                 <p className="text-[11px] text-muted">
@@ -376,7 +426,7 @@ function TemplatesTab({ templates, loading, onChanged }) {
             <div className="flex flex-wrap justify-end gap-3">
               <button onClick={close} disabled={saving} className="px-4 py-2 text-sm font-bold text-muted">Cancel</button>
               <button onClick={save} disabled={saving || !form.name.trim() || !form.templateCode.trim()} className="rounded-xl bg-primary px-4 py-2 text-sm font-bold text-white disabled:opacity-60">
-                {saving ? "Saving..." : "Save Template"}
+                {saving ? (uploadProgress !== null && uploadProgress < 100 ? `Uploading ${uploadProgress}%...` : "Saving...") : "Save Template"}
               </button>
             </div>
           </div>
