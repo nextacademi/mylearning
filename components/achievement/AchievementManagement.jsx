@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Award, BadgeCheck, FileCheck2, LayoutTemplate, ShieldCheck, Trophy } from "lucide-react";
+import { Award, BadgeCheck, FileCheck2, LayoutTemplate, ShieldCheck, Trophy, Upload } from "lucide-react";
 import StatCard from "../finance/StatCard";
 import DataTable, { StatusBadge } from "../data-table/DataTable";
 import {
@@ -151,6 +151,7 @@ function TemplatesTab({ templates, loading, onChanged }) {
   const [file, setFile] = useState(null);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
+  const currentBackground = editing && editing !== "new" ? templates.find((t) => t.id === editing)?.backgroundUrl || "" : "";
 
   function openNew() {
     setEditing("new");
@@ -315,7 +316,28 @@ function TemplatesTab({ templates, loading, onChanged }) {
             </label>
             <label className="grid gap-1 text-xs font-bold text-muted">
               {form.config?.layout === "design" ? "Design (PDF or image, with the name and date left blank)" : "Background Image"}
-              <input type="file" accept="image/png,image/jpeg,image/webp,application/pdf" onChange={(e) => setFile(e.target.files?.[0] || null)} className="w-full min-w-0 text-xs" />
+              <span
+                className={`flex cursor-pointer flex-col items-center gap-1 rounded-xl border-2 border-dashed px-4 py-5 text-center transition hover:border-primary hover:bg-active ${file ? "border-primary bg-active" : "border-border-subtle bg-page"}`}
+              >
+                <Upload className="h-6 w-6 text-primary" />
+                <span className="max-w-full truncate text-sm font-bold text-ink">
+                  {file ? file.name : currentBackground ? "Click to replace the design" : "Click to upload the design"}
+                </span>
+                <span className="text-[11px] font-normal text-muted">
+                  {file ? "Selected — click Save Template to upload it" : "PDF, PNG or JPG · up to 8 MB"}
+                </span>
+                {!file && currentBackground && (
+                  <span className="text-[11px] font-semibold text-success">
+                    Current: {isPdfUrl(currentBackground) ? "PDF design uploaded" : "image uploaded"}
+                  </span>
+                )}
+              </span>
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/webp,application/pdf"
+                onChange={(e) => setFile(e.target.files?.[0] || null)}
+                className="sr-only"
+              />
             </label>
             {form.config?.layout === "design" && (
               <div className="space-y-2 rounded-xl bg-page p-3">
