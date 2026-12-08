@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getAdminAuth, getAdminDb } from "../../../../../lib/firebase-admin";
 import { getCachedUserSnapshot } from "../../../../../lib/server/cached-profile";
-import { revokeCertificate, reissueCertificate } from "../../../../../lib/server/certificate-core";
+import { issueCertificatesForCourse, revokeCertificate, reissueCertificate } from "../../../../../lib/server/certificate-core";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -59,6 +59,23 @@ export async function GET(request) {
     return NextResponse.json({ certificates });
   } catch (error) {
     return failure("certificate list", error);
+  }
+}
+
+// Issue certificates to every actively enrolled student of a training at
+// once (the training's Students tab "Issue Certificates" button). Same
+// eligibility rules and duplicate protection as the automatic path.
+export async function POST(request) {
+  try {
+    const access = await requireManager(request);
+    if (access.denied) return access.denied;
+    const { courseId } = await request.json().catch(() => ({}));
+    if (typeof courseId !== "string" || !courseId) return NextResponse.json({ message: "Training ID is required." }, { status: 400 });
+    const summary = await issueCertificatesForCourse(access.db, courseId);
+    if (summary.error) return NextResponse.json({ message: summary.error }, { status: 400 });
+    return NextResponse.json(summary);
+  } catch (error) {
+    return failure("batch issue", error);
   }
 }
 

@@ -5,7 +5,9 @@ import { getCachedUserSnapshot } from "../../../../../../lib/server/cached-profi
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 const managers = new Set(["Admin", "Director"]);
-const allowedTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
+// PDF is accepted for finished designs (e.g. a Canva export with the name
+// and date left blank) used by the "design" layout in certificate-pdf.js.
+const allowedTypes = new Set(["image/jpeg", "image/png", "image/webp", "application/pdf"]);
 const maxSize = 8 * 1024 * 1024;
 
 async function requireManager(request) {
@@ -35,7 +37,7 @@ export async function POST(request) {
     const file = form.get("file");
     if (typeof templateId !== "string" || !templateId) return NextResponse.json({ message: "Template ID is required." }, { status: 400 });
     if (!(file instanceof File)) return NextResponse.json({ message: "Choose a certificate background image to upload." }, { status: 400 });
-    if (!allowedTypes.has(file.type)) return NextResponse.json({ message: "Upload a JPEG, PNG, or WEBP image." }, { status: 400 });
+    if (!allowedTypes.has(file.type)) return NextResponse.json({ message: "Upload a PDF, JPEG, PNG, or WEBP file." }, { status: 400 });
     if (file.size > maxSize) return NextResponse.json({ message: "Certificate backgrounds must be under 8 MB." }, { status: 400 });
 
     const safeName = file.name.replace(/[^a-zA-Z0-9.\-_]/g, "_").slice(-120) || "certificate";

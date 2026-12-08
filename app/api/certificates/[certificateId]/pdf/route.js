@@ -1,8 +1,7 @@
 import { NextResponse } from "next/server";
-import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
-import QRCode from "qrcode";
 import { getAdminAuth, getAdminDb } from "../../../../../lib/firebase-admin";
 import { getCachedUserSnapshot } from "../../../../../lib/server/cached-profile";
+import { renderCertificatePdf } from "../../../../../lib/server/certificate-pdf";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -41,59 +40,21 @@ export async function GET(request, context) {
 
     const templateSnap = cert.templateId ? await a.db.collection("certificateTemplates").doc(cert.templateId).get() : null;
     const template = templateSnap?.exists ? templateSnap.data() : {};
-    const config = template.config || {};
 
-    const pdf = await PDFDocument.create();
-    const page = pdf.addPage([842, 595]); // A4 landscape points
-    const { width, height } = page.getSize();
-    const font = await pdf.embedFont(StandardFonts.HelveticaBold);
-    const regularFont = await pdf.embedFont(StandardFonts.Helvetica);
-
+    let background = null;
     if (template.backgroundUrl) {
       try {
-        const imageResponse = await fetch(template.backgroundUrl);
-        const imageBytes = new Uint8Array(await imageResponse.arrayBuffer());
-        const contentType = imageResponse.headers.get("content-type") || "";
-        const image = contentType.includes("png") ? await pdf.embedPng(imageBytes) : await pdf.embedJpg(imageBytes);
-        page.drawImage(image, { x: 0, y: 0, width, height });
+        const response = await fetch(template.backgroundUrl);
+        if (response.ok) background = new Uint8Array(await response.arrayBuffer());
       } catch (error) {
-        console.error("[certificate-pdf-api] background embed failed", { message: error?.message });
+        console.error("[certificate-pdf-api] background fetch failed", { message: error?.message });
       }
-    } else {
-      page.drawRectangle({ x: 0, y: 0, width, height, color: rgb(1, 1, 1) });
-      page.drawRectangle({ x: 20, y: 20, width: width - 40, height: height - 40, borderColor: rgb(0.72, 0.11, 0.11), borderWidth: 3 });
     }
-
-    const centerText = (text, y, size, useFont = font, color = rgb(0.1, 0.1, 0.1)) => {
-      const textWidth = useFont.widthOfTextAtSize(text, size);
-      page.drawText(text, { x: (width - textWidth) / 2, y, size, font: useFont, color });
-    };
-
-    // Default layout used unless the template's own config overrides a
-    // field's position — kept simple per Phase 7's "do not over-engineer".
-    if (!template.backgroundUrl) {
-      centerText("CERTIFICATE", height - 100, 32, font, rgb(0.72, 0.11, 0.11));
-      centerText(template.type || "OF COMPLETION", height - 130, 14, regularFont);
-    }
-    centerText(cert.metadata?.studentName || "Student", config.namePosition?.y ? height - config.namePosition.y : height - 260, 26, font);
-    centerText(`has successfully completed`, height - 300, 12, regularFont, rgb(0.35, 0.35, 0.35));
-    centerText(cert.metadata?.courseName || cert.title || "Course", height - 325, 18, font);
-    if (cert.metadata?.completionDate) centerText(`Completion Date: ${cert.metadata.completionDate}`, height - 360, 11, regularFont, rgb(0.35, 0.35, 0.35));
-
-    page.drawText(`Certificate ID: ${cert.certificateCode || cert.id}`, { x: 40, y: 40, size: 9, font: regularFont, color: rgb(0.4, 0.4, 0.4) });
 
     // QR encodes ONLY the verification URL — never student data (Phase 19).
-    try {
-      const origin = new URL(request.url).origin;
-      const verifyUrl = `${origin}/verify/${encodeURIComponent(cert.certificateCode || cert.id)}`;
-      const qrBuffer = await QRCode.toBuffer(verifyUrl, { margin: 1, width: 120 });
-      const qrImage = await pdf.embedPng(qrBuffer);
-      page.drawImage(qrImage, { x: width - 160, y: 30, width: 90, height: 90 });
-    } catch (error) {
-      console.error("[certificate-pdf-api] qr embed failed", { message: error?.message });
-    }
-
-    const bytes = await pdf.save();
+    const origin = new URL(request.url).origin;
+    const verifyUrl = `${origin}/verify/${encodeURIComponent(cert.certificateCode || cert.id)}`;
+    const bytes = await renderCertificatePdf({ cert, template, background, verifyUrl });
     return new NextResponse(bytes, {
       headers: {
         "Content-Type": "application/pdf",

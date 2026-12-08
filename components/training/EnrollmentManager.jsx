@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Search, UserPlus } from "lucide-react";
+import { Award, Search, UserPlus } from "lucide-react";
 import { attendancePercent } from "../../lib/attendance";
 import DataTable from "../data-table/DataTable";
 import { stopEnterSubmit } from "../../lib/ui/keyboard";
@@ -12,6 +12,7 @@ import { collectPayment, loadPaymentHistory } from "../../lib/services/payment-s
 import { usePaymentMethods } from "../../lib/services/payment-methods-service";
 import PaymentHistoryTable, { PaymentStatusBadge, formatMoney } from "./PaymentHistoryTable";
 import { useConfirm } from "../ui/ConfirmDialog";
+import { issueCourseCertificates } from "../../lib/achievement-data";
 
 const formatDate = (value) => (value ? new Date(value).toLocaleDateString() : "—");
 
@@ -357,8 +358,18 @@ function CollectPaymentModal({ student, courseTitle, onCollected, close }) {
   );
 }
 
+// "Issued 12 certificates · 3 already had one · 2 below the 75% attendance minimum."
+function certificateSummary(result) {
+  const parts = [`Issued ${result.issued} ${result.issued === 1 ? "certificate" : "certificates"}`];
+  if (result.alreadyHad) parts.push(`${result.alreadyHad} already had one`);
+  if (result.belowAttendance) parts.push(`${result.belowAttendance} below the ${result.minAttendance}% attendance minimum`);
+  if (result.belowScore) parts.push(`${result.belowScore} below the minimum score of ${result.minScore}`);
+  if (result.failed) parts.push(`${result.failed} failed — try again`);
+  return `${parts.join(" · ")}.`;
+}
+
 const backends = {
-  manage: { load: loadEnrollments, enroll: enrollStudent, canRemove: true, canManagePayments: true },
+  manage: { load: loadEnrollments, enroll: enrollStudent, canRemove: true, canManagePayments: true, canIssueCertificates: true },
   teacher: { load: loadTeacherEnrollments, enroll: teacherEnrollStudent, canRemove: false, canManagePayments: false },
 };
 
@@ -380,6 +391,7 @@ export default function EnrollmentManager({ mode, courseId, courseTitle, courseC
   const [viewing, setViewing] = useState(null);
   const [collectingFor, setCollectingFor] = useState(null);
   const [message, setMessage] = useState("");
+  const [issuing, setIssuing] = useState(false);
 
   const load = () => {
     if (!courseId) return;
@@ -463,6 +475,23 @@ export default function EnrollmentManager({ mode, courseId, courseTitle, courseC
       setError(err.message || "Unable to remove this student.");
     }
   }
+  async function handleIssueCertificates() {
+    if (!(await confirm({
+      title: "Issue certificates",
+      message: `Issue certificates to all ${enrolledCount} enrolled ${enrolledCount === 1 ? "student" : "students"} of ${courseTitle || "this training"}? Students who already have one won't get a second, and the training's minimum attendance or score still applies. Each student is notified.`,
+      confirmLabel: "Issue Certificates",
+    }))) return;
+    setIssuing(true);
+    setMessage("");
+    setError("");
+    try {
+      setMessage(certificateSummary(await issueCourseCertificates(courseId)));
+    } catch (err) {
+      setError(err.message || "Unable to issue certificates.");
+    } finally {
+      setIssuing(false);
+    }
+  }
   async function handleCollectPayment(row, payment) {
     await collectPayment(courseId, row.studentId, payment);
     setMessage("Payment saved.");
@@ -482,7 +511,17 @@ export default function EnrollmentManager({ mode, courseId, courseTitle, courseC
 
       <CapacityBar enrolledCount={enrolledCount} capacity={capacity} />
 
-      <div className="flex justify-end">
+      <div className="flex flex-wrap justify-end gap-2">
+        {backend.canIssueCertificates && (
+          <button
+            type="button"
+            onClick={handleIssueCertificates}
+            disabled={issuing || !enrolledCount}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-border-subtle px-4 py-2.5 text-xs font-bold text-ink hover:bg-page disabled:opacity-40"
+          >
+            <Award className="h-3.5 w-3.5" /> {issuing ? "Issuing..." : "Issue Certificates"}
+          </button>
+        )}
         <button
           type="button"
           onClick={() => setModalOpen(true)}

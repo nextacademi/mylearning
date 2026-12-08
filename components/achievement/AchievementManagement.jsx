@@ -129,7 +129,19 @@ export default function AchievementManagement() {
   );
 }
 
-const blankTemplate = { name: "", description: "", templateCode: "", type: CERTIFICATE_TYPES[0] };
+const blankTemplate = { name: "", description: "", templateCode: "", type: CERTIFICATE_TYPES[0], config: {} };
+
+// Position fields for the "design" layout, in PDF points from the
+// bottom-left of an A4 landscape page (842 × 595). Blank = the default that
+// matches Next Academy's Certificate of Attendance design.
+const DESIGN_POSITION_FIELDS = [
+  { key: "nameX", label: "Name X", placeholder: "253" },
+  { key: "nameY", label: "Name Y", placeholder: "281" },
+  { key: "dateX", label: "Date X (centre)", placeholder: "328" },
+  { key: "dateY", label: "Date Y", placeholder: "96" },
+];
+
+const isPdfUrl = (url) => /\.pdf(\?|$)/i.test(url || "");
 
 function TemplatesTab({ templates, loading, onChanged }) {
   const toast = useToast();
@@ -148,7 +160,7 @@ function TemplatesTab({ templates, loading, onChanged }) {
   }
   function openEdit(template) {
     setEditing(template.id);
-    setForm({ name: template.name, description: template.description || "", templateCode: template.templateCode, type: template.type });
+    setForm({ name: template.name, description: template.description || "", templateCode: template.templateCode, type: template.type, config: template.config || {} });
     setFile(null);
     setMessage("");
   }
@@ -228,7 +240,9 @@ function TemplatesTab({ templates, loading, onChanged }) {
         {templates.map((template) => (
           <article key={template.id} className="overflow-hidden rounded-2xl border border-border-subtle bg-card shadow-sm">
             <div className="aspect-video w-full bg-page">
-              {template.backgroundUrl ? (
+              {isPdfUrl(template.backgroundUrl) ? (
+                <div className="grid h-full place-items-center text-xs font-semibold text-subtle">PDF design uploaded</div>
+              ) : template.backgroundUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={template.backgroundUrl} alt={template.name} className="h-full w-full object-cover" />
               ) : (
@@ -242,7 +256,10 @@ function TemplatesTab({ templates, loading, onChanged }) {
                   {template.status === "active" ? "Active" : "Inactive"}
                 </span>
               </div>
-              <p className="text-[11px] text-muted">{template.type} · <span className="font-mono">{template.templateCode}</span></p>
+              <p className="text-[11px] text-muted">
+                {template.type} · <span className="font-mono">{template.templateCode}</span>
+                {template.config?.layout === "design" && " · Design background"}
+              </p>
               {template.description && <p className="text-xs text-muted">{template.description}</p>}
               <div className="flex flex-wrap gap-2 pt-2">
                 <button onClick={() => openEdit(template)} className="rounded-lg border border-border-subtle px-3 py-1.5 text-[11px] font-bold text-ink hover:bg-active">Edit</button>
@@ -284,9 +301,49 @@ function TemplatesTab({ templates, loading, onChanged }) {
               </label>
             </div>
             <label className="grid gap-1 text-xs font-bold text-muted">
-              Background Image
-              <input type="file" accept="image/*" onChange={(e) => setFile(e.target.files?.[0] || null)} className="text-xs" />
+              Layout
+              <select
+                value={form.config?.layout === "design" ? "design" : "standard"}
+                onChange={(e) => setForm({ ...form, config: { ...form.config, layout: e.target.value } })}
+                className="rounded-xl border border-border-subtle px-3 py-2 text-sm font-normal"
+              >
+                <option value="standard">Standard — the system writes the certificate text</option>
+                <option value="design">Design background — print only the name and date</option>
+              </select>
             </label>
+            <label className="grid gap-1 text-xs font-bold text-muted">
+              {form.config?.layout === "design" ? "Design (PDF or image, with the name and date left blank)" : "Background Image"}
+              <input type="file" accept="image/png,image/jpeg,image/webp,application/pdf" onChange={(e) => setFile(e.target.files?.[0] || null)} className="text-xs" />
+            </label>
+            {form.config?.layout === "design" && (
+              <div className="space-y-2 rounded-xl bg-page p-3">
+                <p className="text-[11px] text-muted">
+                  The student&apos;s name is printed in dark red capitals and the completion date in italics. Leave the positions blank for the Next Academy Certificate of Attendance design.
+                </p>
+                <div className="grid grid-cols-4 gap-2">
+                  {DESIGN_POSITION_FIELDS.map((field) => (
+                    <label key={field.key} className="grid gap-1 text-[10px] font-bold text-muted">
+                      {field.label}
+                      <input
+                        type="number"
+                        value={form.config?.[field.key] ?? ""}
+                        placeholder={field.placeholder}
+                        onChange={(e) => setForm({ ...form, config: { ...form.config, [field.key]: e.target.value === "" ? "" : Number(e.target.value) } })}
+                        className="w-full min-w-0 rounded-lg border border-border-subtle px-2 py-1.5 text-xs font-normal"
+                      />
+                    </label>
+                  ))}
+                </div>
+                <label className="flex items-center gap-2 text-[11px] font-semibold text-muted">
+                  <input
+                    type="checkbox"
+                    checked={form.config?.showVerification !== false}
+                    onChange={(e) => setForm({ ...form, config: { ...form.config, showVerification: e.target.checked } })}
+                  />
+                  Print a small verification QR code and Certificate ID in the bottom-right corner
+                </label>
+              </div>
+            )}
             <div className="rounded-xl border border-dashed border-border-subtle p-3">
               <p className="mb-1 text-[10px] font-bold uppercase text-subtle">Dynamic variables available on the final certificate</p>
               <p className="font-mono text-[11px] text-muted">{DYNAMIC_VARIABLES.join("  ")}</p>
