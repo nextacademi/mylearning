@@ -277,8 +277,10 @@ function TemplatesTab({ templates, loading, onChanged }) {
       )}
 
       {editing && (
-        <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4">
-          <div className="w-full max-w-lg space-y-4 rounded-2xl bg-card p-6 shadow-xl">
+        // Scrolls like the Award modal below: the Design background fields
+        // make this form taller than small screens.
+        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4 py-8">
+          <div className="w-full max-w-lg space-y-4 rounded-2xl bg-card p-4 shadow-xl sm:p-6">
             <h4 className="text-sm font-bold text-ink">{editing === "new" ? "New Certificate Template" : "Edit Certificate Template"}</h4>
             <label className="grid gap-1 text-xs font-bold text-muted">
               Name
@@ -288,7 +290,7 @@ function TemplatesTab({ templates, loading, onChanged }) {
               Description
               <textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} rows={2} className="rounded-xl border border-border-subtle px-3 py-2 text-sm font-normal" />
             </label>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid gap-3 sm:grid-cols-2">
               <label className="grid gap-1 text-xs font-bold text-muted">
                 Template Code
                 <input value={form.templateCode} onChange={(e) => setForm({ ...form, templateCode: e.target.value })} placeholder="NACADEMY-COURSE" className="rounded-xl border border-border-subtle px-3 py-2 text-sm font-normal" />
@@ -305,22 +307,22 @@ function TemplatesTab({ templates, loading, onChanged }) {
               <select
                 value={form.config?.layout === "design" ? "design" : "standard"}
                 onChange={(e) => setForm({ ...form, config: { ...form.config, layout: e.target.value } })}
-                className="rounded-xl border border-border-subtle px-3 py-2 text-sm font-normal"
+                className="w-full min-w-0 rounded-xl border border-border-subtle px-3 py-2 text-sm font-normal"
               >
-                <option value="standard">Standard — the system writes the certificate text</option>
-                <option value="design">Design background — print only the name and date</option>
+                <option value="standard">Standard (system writes the text)</option>
+                <option value="design">Design background (name + date only)</option>
               </select>
             </label>
             <label className="grid gap-1 text-xs font-bold text-muted">
               {form.config?.layout === "design" ? "Design (PDF or image, with the name and date left blank)" : "Background Image"}
-              <input type="file" accept="image/png,image/jpeg,image/webp,application/pdf" onChange={(e) => setFile(e.target.files?.[0] || null)} className="text-xs" />
+              <input type="file" accept="image/png,image/jpeg,image/webp,application/pdf" onChange={(e) => setFile(e.target.files?.[0] || null)} className="w-full min-w-0 text-xs" />
             </label>
             {form.config?.layout === "design" && (
               <div className="space-y-2 rounded-xl bg-page p-3">
                 <p className="text-[11px] text-muted">
                   The student&apos;s name is printed in dark red capitals and the completion date in italics. Leave the positions blank for the Next Academy Certificate of Attendance design.
                 </p>
-                <div className="grid grid-cols-4 gap-2">
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                   {DESIGN_POSITION_FIELDS.map((field) => (
                     <label key={field.key} className="grid gap-1 text-[10px] font-bold text-muted">
                       {field.label}
@@ -349,7 +351,7 @@ function TemplatesTab({ templates, loading, onChanged }) {
               <p className="font-mono text-[11px] text-muted">{DYNAMIC_VARIABLES.join("  ")}</p>
             </div>
             {message && <p className="text-xs text-primary">{message}</p>}
-            <div className="flex justify-end gap-3">
+            <div className="flex flex-wrap justify-end gap-3">
               <button onClick={close} disabled={saving} className="px-4 py-2 text-sm font-bold text-muted">Cancel</button>
               <button onClick={save} disabled={saving || !form.name.trim() || !form.templateCode.trim()} className="rounded-xl bg-primary px-4 py-2 text-sm font-bold text-white disabled:opacity-60">
                 {saving ? "Saving..." : "Save Template"}
