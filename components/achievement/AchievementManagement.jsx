@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Award, BadgeCheck, FileCheck2, LayoutTemplate, ShieldCheck, Trash2, Trophy, Upload, X } from "lucide-react";
+import { Award, BadgeCheck, Eye, FileCheck2, LayoutTemplate, ShieldCheck, Trash2, Trophy, Upload, X } from "lucide-react";
 import StatCard from "../finance/StatCard";
 import DataTable, { StatusBadge } from "../data-table/DataTable";
 import {
@@ -9,6 +9,7 @@ import {
   createTemplate,
   deleteTemplate,
   downloadCertificatePdf,
+  fetchTemplatePreview,
   loadAchievementOverview,
   reissueGeneratedCertificate,
   revokeAward,
@@ -153,6 +154,7 @@ function TemplatesTab({ templates, loading, onChanged }) {
   const [message, setMessage] = useState("");
   const [uploadProgress, setUploadProgress] = useState(null);
   const [removeBackground, setRemoveBackground] = useState(false);
+  const [preview, setPreview] = useState(null);
   const savedBackground = editing && editing !== "new" ? templates.find((t) => t.id === editing)?.backgroundUrl || "" : "";
   const currentBackground = removeBackground ? "" : savedBackground;
 
@@ -208,6 +210,19 @@ function TemplatesTab({ templates, loading, onChanged }) {
       setUploadProgress(null);
     }
   }
+  async function openPreview(template) {
+    setPreview({ name: template.name, url: "", error: "" });
+    try {
+      const blob = await fetchTemplatePreview(template.id);
+      setPreview({ name: template.name, url: URL.createObjectURL(blob), error: "" });
+    } catch (error) {
+      setPreview({ name: template.name, url: "", error: error.message || "Unable to build the certificate preview." });
+    }
+  }
+  function closePreview() {
+    if (preview?.url) URL.revokeObjectURL(preview.url);
+    setPreview(null);
+  }
   async function toggleStatus(template) {
     await updateTemplate({ id: template.id, status: template.status === "active" ? "inactive" : "active" });
     onChanged();
@@ -255,7 +270,14 @@ function TemplatesTab({ templates, loading, onChanged }) {
           <article key={template.id} className="overflow-hidden rounded-2xl border border-border-subtle bg-card shadow-sm">
             <div className="aspect-video w-full bg-page">
               {isPdfUrl(template.backgroundUrl) ? (
-                <div className="grid h-full place-items-center text-xs font-semibold text-subtle">PDF design uploaded</div>
+                <button type="button" onClick={() => openPreview(template)} className="relative block h-full w-full overflow-hidden" title="Preview certificate">
+                  <iframe
+                    src={`${template.backgroundUrl}#toolbar=0&navpanes=0&scrollbar=0&view=Fit`}
+                    title={`${template.name} design`}
+                    tabIndex={-1}
+                    className="pointer-events-none h-full w-full border-0 bg-white"
+                  />
+                </button>
               ) : template.backgroundUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={template.backgroundUrl} alt={template.name} className="h-full w-full object-cover" />
@@ -276,6 +298,9 @@ function TemplatesTab({ templates, loading, onChanged }) {
               </p>
               {template.description && <p className="text-xs text-muted">{template.description}</p>}
               <div className="flex flex-wrap gap-2 pt-2">
+                <button onClick={() => openPreview(template)} className="inline-flex items-center gap-1 rounded-lg bg-primary px-3 py-1.5 text-[11px] font-bold text-white">
+                  <Eye className="h-3.5 w-3.5" /> Preview
+                </button>
                 <button onClick={() => openEdit(template)} className="rounded-lg border border-border-subtle px-3 py-1.5 text-[11px] font-bold text-ink hover:bg-active">Edit</button>
                 <button onClick={() => toggleStatus(template)} className="rounded-lg border border-border-subtle px-3 py-1.5 text-[11px] font-bold text-ink hover:bg-active">
                   {template.status === "active" ? "Deactivate" : "Activate"}
@@ -288,6 +313,38 @@ function TemplatesTab({ templates, loading, onChanged }) {
         ))}
         {!templates.length && <p className="text-sm text-muted">No certificate templates yet — create one to enable certificates on a course.</p>}
       </div>
+      )}
+
+      {preview && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 sm:p-6" onClick={closePreview}>
+          <div className="flex h-full max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl bg-card shadow-xl" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between gap-3 border-b border-border-subtle px-4 py-3">
+              <div className="min-w-0">
+                <h3 className="truncate text-sm font-bold text-ink">{preview.name}</h3>
+                <p className="text-[11px] text-muted">Sample certificate — &quot;Student Name&quot; and today&apos;s date are placeholders</p>
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                {preview.url && (
+                  <a href={preview.url} target="_blank" rel="noreferrer" className="rounded-lg border border-border-subtle px-3 py-1.5 text-[11px] font-bold text-ink hover:bg-active">
+                    Open full size
+                  </a>
+                )}
+                <button type="button" onClick={closePreview} className="rounded-lg p-1.5 text-muted hover:bg-active hover:text-ink" aria-label="Close preview">
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+            </div>
+            <div className="min-h-0 flex-1 bg-page">
+              {preview.error ? (
+                <div className="grid h-full place-items-center p-6 text-center text-sm text-red-600">{preview.error}</div>
+              ) : preview.url ? (
+                <iframe src={`${preview.url}#toolbar=0&navpanes=0&view=Fit`} title={`${preview.name} preview`} className="h-full w-full border-0" />
+              ) : (
+                <div className="grid h-full place-items-center text-sm text-muted">Building preview…</div>
+              )}
+            </div>
+          </div>
+        </div>
       )}
 
       {editing && (
