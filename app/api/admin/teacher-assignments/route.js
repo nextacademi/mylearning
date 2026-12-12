@@ -4,6 +4,7 @@ import { getAdminAuth, getAdminDb } from "../../../../lib/firebase-admin";
 import { getCachedUserSnapshot } from "../../../../lib/server/cached-profile";
 import { ensureUserId } from "../../../../lib/server/user-id";
 import { INSTRUCTOR_ROLES, isInstructorRole } from "../../../../lib/server/instructor-roles";
+import { addTeacherToCourse, addTeacherToStudents, removeTeacherFromCourseClasses, removeTeacherFromCourseIfUnused, repairTeacherLinks } from "../../../../lib/server/course-teachers";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -82,6 +83,12 @@ export async function GET(request) {
     const courses = courseDocs.docs.map(plain);
     const classes = classDocs.docs.map(plain);
     const enrollments = enrollmentDocs.docs.map(plain).filter((entry) => entry.status !== "withdrawn");
+    // Teachers added to a batch alone used to be left off its training, so
+    // they never saw it. Fix any such leftovers (a no-op once data is clean);
+    // a failure here must not stop the page from loading.
+    await repairTeacherLinks(db, courses, classes, enrollments).catch((error) =>
+      console.error("[teacher-assignment-api] repair failed", { code: error?.code || "unknown", message: error?.message || "unknown" }),
+    );
     const courseById = new Map(courses.map((course) => [course.id, course]));
 
     const courseRows = courses
@@ -187,6 +194,10 @@ export async function PATCH(request) {
           teacherIdsUpdatedAt: FieldValue.serverTimestamp(),
           updatedAt: FieldValue.serverTimestamp(),
         });
+        // A teacher on a batch must also be on its training, or they never see
+        // it, and must reach the students already enrolled there.
+        if (type === "class") await addTeacherToCourse(db, snapshot.data().courseId, teacherId);
+        await addTeacherToStudents(db, type === "class" ? "classId" : "courseId", id, [teacherId]);
         return NextResponse.json({ ok: true, teacherIds: [...current, teacherId] });
       }
 
@@ -204,7 +215,13 @@ export async function PATCH(request) {
       if (type === "course" && snapshot.data().primaryTeacherId === teacherId) {
         update.primaryTeacherId = next[0] || "";
       }
+      if (type === "course" && snapshot.data().assistantTeacherId === teacherId) {
+        update.assistantTeacherId = "";
+      }
       await ref.update(update);
+      // Keep the training and its batches in step.
+      if (type === "course") await removeTeacherFromCourseClasses(db, id, teacherId);
+      else await removeTeacherFromCourseIfUnused(db, snapshot.data().courseId, teacherId);
       return NextResponse.json({ ok: true, teacherIds: next });
     }
 
@@ -227,6 +244,17 @@ export async function PATCH(request) {
       teacherIdsUpdatedAt: FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp(),
     });
+    // Keep the training and its batches in step, as the single assign/remove does.
+    const courseId = snapshot.data().courseId;
+    const added = unique.filter((value) => !current.includes(value));
+    for (const teacherId of added) {
+      if (type === "class") await addTeacherToCourse(db, courseId, teacherId);
+    }
+    await addTeacherToStudents(db, type === "class" ? "classId" : "courseId", id, added);
+    for (const teacherId of current.filter((value) => !unique.includes(value))) {
+      if (type === "course") await removeTeacherFromCourseClasses(db, id, teacherId);
+      else await removeTeacherFromCourseIfUnused(db, courseId, teacherId);
+    }
     return NextResponse.json({ ok: true, teacherIds: unique });
   } catch (error) {
     if (error?.statusCode) return NextResponse.json({ message: error.message }, { status: error.statusCode });

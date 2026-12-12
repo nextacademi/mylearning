@@ -5,6 +5,7 @@ import { getCachedUserSnapshot } from "../../../../lib/server/cached-profile";
 import { INSTRUCTOR_ROLES, isInstructorRole } from "../../../../lib/server/instructor-roles";
 import { loadTrainingCategories } from "../../../../lib/server/training-categories";
 import { coursePricing, roundMoney } from "../../../../lib/course-fees";
+import { healTeacherCourses, keepExtraTeachers } from "../../../../lib/server/course-teachers";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -291,6 +292,9 @@ export async function GET(request) {
     else return NextResponse.json({ message: "You do not have access to training." }, { status: 403 });
 
     const courses = snapshots.docs.map(plain);
+    // A teacher placed on a batch alone was missing from its training. Add
+    // them now so the training shows up (and firestore.rules let them open it).
+    if (a.role === "Teacher") courses.push(...(await healTeacherCourses(a.db, a.uid, courses.map((course) => course.id))));
     if (managers.has(a.role)) await backfillCourseCodes(a.db, courses);
     const courseIds = courses.map((course) => course.id);
     const [teacherRows, related, categories] = await Promise.all([
@@ -400,12 +404,17 @@ export async function PATCH(request) {
     const fields = courseFields(body);
     const instructors = await validateInstructors(a.db, body);
     const certificateSettings = await validateCertificateSettings(a.db, body);
+    // The form only sets primary + assistant; keep anyone else already on the
+    // training or its batch (added from Teacher Assignment).
+    const previous = snapshot.data();
+    const keep = (ids) => keepExtraTeachers(ids, previous.primaryTeacherId, previous.assistantTeacherId, instructors.teacherIds);
     const batch = a.db.batch();
-    batch.update(ref, { ...fields, ...instructors, ...certificateSettings, updatedAt: FieldValue.serverTimestamp() });
-    const primaryClassId = snapshot.data().primaryClassId;
+    batch.update(ref, { ...fields, ...instructors, teacherIds: keep(previous.teacherIds), ...certificateSettings, updatedAt: FieldValue.serverTimestamp() });
+    const primaryClassId = previous.primaryClassId;
     if (primaryClassId) {
+      const classSnap = await a.db.collection("classes").doc(primaryClassId).get();
       batch.update(a.db.collection("classes").doc(primaryClassId), {
-        ...classFieldsFromCourse(fields, instructors.teacherIds),
+        ...classFieldsFromCourse(fields, keep(classSnap.exists ? classSnap.data().teacherIds : [])),
         updatedAt: FieldValue.serverTimestamp(),
       });
     }
