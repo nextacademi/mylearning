@@ -5,6 +5,7 @@ import { getCachedUserSnapshot } from "../../../../lib/server/cached-profile";
 import { ensureUserId } from "../../../../lib/server/user-id";
 import { INSTRUCTOR_ROLES, isInstructorRole } from "../../../../lib/server/instructor-roles";
 import { addTeacherToCourse, addTeacherToStudents, removeTeacherFromCourseClasses, removeTeacherFromCourseIfUnused, repairTeacherLinks } from "../../../../lib/server/course-teachers";
+import { optionalTeacherIds } from "../../../../lib/teacher-slots";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -215,8 +216,10 @@ export async function PATCH(request) {
       if (type === "course" && snapshot.data().primaryTeacherId === teacherId) {
         update.primaryTeacherId = next[0] || "";
       }
-      if (type === "course" && snapshot.data().assistantTeacherId === teacherId) {
-        update.assistantTeacherId = "";
+      if (type === "course" && optionalTeacherIds(snapshot.data()).includes(teacherId)) {
+        const optional = optionalTeacherIds(snapshot.data()).filter((value) => value !== teacherId);
+        update.assistantTeacherIds = optional;
+        update.assistantTeacherId = optional[0] || "";
       }
       await ref.update(update);
       // Keep the training and its batches in step.

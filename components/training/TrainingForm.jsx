@@ -106,8 +106,14 @@ export default function TrainingForm({
   const set = (key) => (event) => course.setForm({ ...course.form, [key]: event.target.value });
   const setChecked = (key) => (event) => course.setForm({ ...course.form, [key]: event.target.checked });
   const form = course.form;
-  const assistantOptions = teachers.filter((teacher) => teacher.id !== form.primaryTeacherId);
-  const primaryOptions = teachers.filter((teacher) => teacher.id !== form.assistantTeacherId);
+  // 1 Primary + up to 3 Optional teachers. A teacher picked in one slot is
+  // left out of the other slots' lists.
+  const optionalSlots = form.assistantTeacherIds || ["", "", ""];
+  const primaryOptions = teachers.filter((teacher) => !optionalSlots.includes(teacher.id));
+  const optionalOptions = (index) =>
+    teachers.filter((teacher) => teacher.id !== form.primaryTeacherId && !optionalSlots.some((id, i) => i !== index && id === teacher.id));
+  const setOptional = (index) => (value) =>
+    course.setForm({ ...course.form, assistantTeacherIds: optionalSlots.map((id, i) => (i === index ? value : id)) });
   const setValue = (key) => (value) => course.setForm({ ...course.form, [key]: value });
   // A training saved before the category list existed keeps its typed-in
   // category as an option, so editing it doesn't silently clear it.
@@ -293,20 +299,25 @@ export default function TrainingForm({
             className={PICKER_FIELD}
           />
         </div>
-        <div className="grid content-start gap-1 text-xs font-bold text-muted">
-          Assistant Teacher (optional)
-          <PersonPicker
-            people={assistantOptions}
-            value={form.assistantTeacherId}
-            onChange={setValue("assistantTeacherId")}
-            getLabel={instructorLabel}
-            placeholder="Type a name or email to search"
-            noneLabel="None"
-            noMatchLabel="No teacher matches"
-            ariaLabel="assistant teacher"
-            className={PICKER_FIELD}
-          />
-        </div>
+        {optionalSlots.map((id, index) => (
+          <div key={index} className="grid content-start gap-1 text-xs font-bold text-muted">
+            Optional Teacher {index + 1}
+            <PersonPicker
+              people={optionalOptions(index)}
+              value={id}
+              onChange={setOptional(index)}
+              getLabel={instructorLabel}
+              placeholder="Type a name or email to search"
+              noneLabel="None"
+              noMatchLabel="No teacher matches"
+              ariaLabel={`optional teacher ${index + 1}`}
+              className={PICKER_FIELD}
+            />
+          </div>
+        ))}
+        <p className="col-span-full text-[11px] text-subtle">
+          Any of these teachers can run the class and take attendance.
+        </p>
       </Section>
 
       <Section title="Physical Classroom">

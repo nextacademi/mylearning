@@ -6,6 +6,7 @@ import { INSTRUCTOR_ROLES, isInstructorRole } from "../../../../lib/server/instr
 import { loadTrainingCategories } from "../../../../lib/server/training-categories";
 import { coursePricing, roundMoney } from "../../../../lib/course-fees";
 import { healTeacherCourses, keepExtraTeachers } from "../../../../lib/server/course-teachers";
+import { MAX_OPTIONAL_TEACHERS, namedTeacherIds, optionalTeacherIds } from "../../../../lib/teacher-slots";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -125,7 +126,8 @@ function courseRow(course, teachers, classes, enrollments) {
     teacherIds,
     teachers: teacherIds.map((teacherId) => teachers.get(teacherId)).filter(Boolean),
     primaryTeacherId: course.primaryTeacherId || "",
-    assistantTeacherId: course.assistantTeacherId || "",
+    assistantTeacherId: optionalTeacherIds(course)[0] || "",
+    assistantTeacherIds: optionalTeacherIds(course),
     primaryClassId: course.primaryClassId || "",
     startDate: date(course.startDate || course.startsAt || course.startAt) || course.startDate || "",
     endDate: date(course.endDate || course.endsAt || course.endAt) || course.endDate || "",
@@ -159,17 +161,21 @@ function courseRow(course, teachers, classes, enrollments) {
 
 async function validateInstructors(db, body) {
   const primaryTeacherId = typeof body.primaryTeacherId === "string" ? body.primaryTeacherId : "";
-  const assistantTeacherId = typeof body.assistantTeacherId === "string" ? body.assistantTeacherId : "";
   if (!primaryTeacherId) throw new Error("Choose a primary teacher.");
-  if (assistantTeacherId && assistantTeacherId === primaryTeacherId) {
-    throw new Error("The assistant teacher must be different from the primary teacher.");
-  }
-  const ids = [primaryTeacherId, ...(assistantTeacherId ? [assistantTeacherId] : [])];
+  // New callers send the list; older ones (and the AI assistant's create)
+  // still send the single assistantTeacherId.
+  const raw = Array.isArray(body.assistantTeacherIds) ? body.assistantTeacherIds : [body.assistantTeacherId];
+  if (raw.some((id) => id != null && typeof id !== "string")) throw new Error("Invalid optional teacher.");
+  const picked = raw.filter(Boolean);
+  if (new Set(picked).size !== picked.length) throw new Error("Each optional teacher must be a different person.");
+  if (picked.includes(primaryTeacherId)) throw new Error("An optional teacher must be different from the primary teacher.");
+  if (picked.length > MAX_OPTIONAL_TEACHERS) throw new Error(`Choose up to ${MAX_OPTIONAL_TEACHERS} optional teachers.`);
+  const ids = [primaryTeacherId, ...picked];
   const docs = await db.getAll(...ids.map((id) => db.collection("users").doc(id)));
   if (docs.some((item) => !item.exists || !isInstructorRole(item.data().role))) {
     throw new Error("Choose only users with the Teacher, Director or Volunteer role.");
   }
-  return { primaryTeacherId, assistantTeacherId, teacherIds: [...new Set(ids)] };
+  return { primaryTeacherId, assistantTeacherIds: picked, assistantTeacherId: picked[0] || "", teacherIds: ids };
 }
 
 // Certificate settings reference the Achievement module's own template
@@ -404,10 +410,10 @@ export async function PATCH(request) {
     const fields = courseFields(body);
     const instructors = await validateInstructors(a.db, body);
     const certificateSettings = await validateCertificateSettings(a.db, body);
-    // The form only sets primary + assistant; keep anyone else already on the
-    // training or its batch (added from Teacher Assignment).
+    // The form only sets the primary + optional teachers; keep anyone else
+    // already on the training or its batch (added from Teacher Assignment).
     const previous = snapshot.data();
-    const keep = (ids) => keepExtraTeachers(ids, previous.primaryTeacherId, previous.assistantTeacherId, instructors.teacherIds);
+    const keep = (ids) => keepExtraTeachers(ids, namedTeacherIds(previous), instructors.teacherIds);
     const batch = a.db.batch();
     batch.update(ref, { ...fields, ...instructors, teacherIds: keep(previous.teacherIds), ...certificateSettings, updatedAt: FieldValue.serverTimestamp() });
     const primaryClassId = previous.primaryClassId;

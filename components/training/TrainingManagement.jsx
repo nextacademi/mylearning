@@ -9,6 +9,7 @@ import DataTable, { StatusBadge } from "../data-table/DataTable";
 import WordImportModal from "../word-import/WordImportModal";
 import { useConfirm } from "../ui/ConfirmDialog";
 import { addTrainingCategory, createCourse, deleteTrainingCategory, loadTraining, updateCourse } from "../../lib/services/training-service";
+import { optionalTeacherSlots } from "../../lib/teacher-slots";
 import { uploadCourseThumbnail } from "../../lib/teacher-training";
 import { coursePricing } from "../../lib/course-fees";
 
@@ -97,7 +98,7 @@ const blank = {
   classFrequency: "",
   totalClasses: "",
   primaryTeacherId: "",
-  assistantTeacherId: "",
+  assistantTeacherIds: ["", "", ""],
   campus: "",
   building: "",
   room: "",
@@ -456,7 +457,7 @@ export default function TrainingManagement({ role }) {
             classFrequency: course.classFrequency || "",
             totalClasses: course.totalClasses ?? "",
             primaryTeacherId: course.primaryTeacherId || "",
-            assistantTeacherId: course.assistantTeacherId || "",
+            assistantTeacherIds: optionalTeacherSlots(course),
             campus: course.campus || "",
             building: course.building || "",
             room: course.room || "",
@@ -516,7 +517,7 @@ export default function TrainingManagement({ role }) {
         }
       }
 
-      const teacherNames = [form.primaryTeacherId, form.assistantTeacherId]
+      const teacherNames = [form.primaryTeacherId, ...form.assistantTeacherIds]
         .filter(Boolean)
         .map((id) => data.teachers.find((item) => item.id === id)?.displayName || data.teachers.find((item) => item.id === id)?.email || id)
         .join(", ") || "Not assigned";

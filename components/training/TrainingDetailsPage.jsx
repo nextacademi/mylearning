@@ -26,6 +26,7 @@ import {
   subscribeCourseClasses,
 } from "../../lib/training-detail";
 import { updateCourse } from "../../lib/services/training-service";
+import { optionalTeacherIds, optionalTeacherSlots } from "../../lib/teacher-slots";
 import { attendancePercent } from "../../lib/attendance";
 import { loadTeacherAssignmentData } from "../../lib/services/teacher-assignment-service";
 import { loadEnrollments } from "../../lib/services/enrollment-service";
@@ -689,18 +690,17 @@ export default function TrainingDetailsPage() {
 
 function TeachersTab({ course }) {
   const [teacherRows, setTeacherRows] = useState([]);
+  const optionalIds = optionalTeacherIds(course);
+  const idsKey = [course.primaryTeacherId, ...optionalIds].filter(Boolean).join(",");
   useEffect(() => {
-    const ids = [course.primaryTeacherId, course.assistantTeacherId].filter(
-      Boolean,
-    );
     let cancelled = false;
-    loadUsersByIds(ids).then((rows) => {
+    loadUsersByIds(idsKey ? idsKey.split(",") : []).then((rows) => {
       if (!cancelled) setTeacherRows(rows);
     });
     return () => {
       cancelled = true;
     };
-  }, [course.primaryTeacherId, course.assistantTeacherId]);
+  }, [idsKey]);
   const nameFor = (id) => {
     const teacher = teacherRows.find((item) => item.id === id);
     return teacher?.displayName || teacher?.email || "Not assigned";
@@ -720,16 +720,16 @@ function TeachersTab({ course }) {
             {isLoadingName(course.primaryTeacherId) ? <SkeletonBar className="h-4 w-32" /> : nameFor(course.primaryTeacherId)}
           </p>
         </div>
-        <div className="rounded-2xl bg-page p-4">
-          <p className="text-[10px] font-bold uppercase tracking-wider text-subtle">
-            Assistant Teacher
-          </p>
-          <p className="mt-1 text-sm font-semibold">
-            {course.assistantTeacherId
-              ? (isLoadingName(course.assistantTeacherId) ? <SkeletonBar className="h-4 w-32" /> : nameFor(course.assistantTeacherId))
-              : "None"}
-          </p>
-        </div>
+        {optionalTeacherSlots(course).map((id, index) => (
+          <div key={index} className="rounded-2xl bg-page p-4">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-subtle">
+              Optional Teacher {index + 1}
+            </p>
+            <p className="mt-1 text-sm font-semibold">
+              {id ? (isLoadingName(id) ? <SkeletonBar className="h-4 w-32" /> : nameFor(id)) : "None"}
+            </p>
+          </div>
+        ))}
       </div>
       <p className="mt-4 text-xs text-muted">
         To change teachers, use the Assign tab.
@@ -1313,7 +1313,7 @@ function coursePayload(course) {
     certificateTemplateId: course.certificateTemplateId,
     certificateCode: course.certificateCode,
     primaryTeacherId: course.primaryTeacherId,
-    assistantTeacherId: course.assistantTeacherId,
+    assistantTeacherIds: optionalTeacherIds(course),
   };
 }
 
@@ -1439,9 +1439,9 @@ function AssignTab({ course }) {
   const [primaryTeacherId, setPrimaryTeacherId] = useState(
     course.primaryTeacherId || "",
   );
-  const [assistantTeacherId, setAssistantTeacherId] = useState(
-    course.assistantTeacherId || "",
-  );
+  const [optionalSlots, setOptionalSlots] = useState(() => optionalTeacherSlots(course));
+  const setOptional = (index) => (value) =>
+    setOptionalSlots((slots) => slots.map((id, i) => (i === index ? value : id)));
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
 
@@ -1455,7 +1455,7 @@ function AssignTab({ course }) {
     setSaving(true);
     setMessage("");
     try {
-      await updateCourse({ ...coursePayload(course), primaryTeacherId, assistantTeacherId });
+      await updateCourse({ ...coursePayload(course), primaryTeacherId, assistantTeacherIds: optionalSlots });
       setMessage("Teachers updated.");
     } catch (error) {
       setMessage(error.message || "Unable to update teachers.");
@@ -1470,7 +1470,7 @@ function AssignTab({ course }) {
         <div className="grid content-start gap-1 text-xs font-bold text-muted">
           Primary Teacher
           <PersonPicker
-            people={teachers.filter((t) => t.id !== assistantTeacherId)}
+            people={teachers.filter((t) => !optionalSlots.includes(t.id))}
             value={primaryTeacherId}
             onChange={setPrimaryTeacherId}
             getLabel={teacherLabel}
@@ -1481,21 +1481,26 @@ function AssignTab({ course }) {
             className="rounded-xl border border-border-subtle px-3 py-2.5 text-sm font-normal"
           />
         </div>
-        <div className="grid content-start gap-1 text-xs font-bold text-muted">
-          Assistant Teacher (optional)
-          <PersonPicker
-            people={teachers.filter((t) => t.id !== primaryTeacherId)}
-            value={assistantTeacherId}
-            onChange={setAssistantTeacherId}
-            getLabel={teacherLabel}
-            placeholder="Type a name or email to search"
-            noneLabel="None"
-            noMatchLabel="No teacher matches"
-            ariaLabel="assistant teacher"
-            className="rounded-xl border border-border-subtle px-3 py-2.5 text-sm font-normal"
-          />
-        </div>
+        {optionalSlots.map((id, index) => (
+          <div key={index} className="grid content-start gap-1 text-xs font-bold text-muted">
+            Optional Teacher {index + 1}
+            <PersonPicker
+              people={teachers.filter((t) => t.id !== primaryTeacherId && !optionalSlots.some((other, i) => i !== index && other === t.id))}
+              value={id}
+              onChange={setOptional(index)}
+              getLabel={teacherLabel}
+              placeholder="Type a name or email to search"
+              noneLabel="None"
+              noMatchLabel="No teacher matches"
+              ariaLabel={`optional teacher ${index + 1}`}
+              className="rounded-xl border border-border-subtle px-3 py-2.5 text-sm font-normal"
+            />
+          </div>
+        ))}
       </div>
+      <p className="mt-3 text-[11px] text-subtle">
+        1 Primary + up to 3 Optional teachers. Any of them can run the class and take attendance.
+      </p>
       <button
         type="button"
         onClick={save}

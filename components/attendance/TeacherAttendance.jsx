@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { attendancePercent } from "../../lib/attendance";
 import { loadUsersByIds } from "../../lib/training-detail";
+import { namedTeacherIds } from "../../lib/teacher-slots";
 import { loadTeacherAttendance, markTeacherAttendance } from "../../lib/services/teacher-attendance-service";
 import AttendanceStatusPicker from "../training/AttendanceStatusPicker";
 import DataTable, { StatusBadge } from "../data-table/DataTable";
@@ -145,7 +146,7 @@ function TeacherMarkGrid({ courseId, classId, date, teachers, records, onSaved }
 }
 
 export function TeacherAttendancePanel({ course, classes, canMark }) {
-  const teacherIdsKey = [...new Set([course.primaryTeacherId, course.assistantTeacherId, ...(course.teacherIds || [])].filter(Boolean))].join(",");
+  const teacherIdsKey = [...new Set([...namedTeacherIds(course), ...(course.teacherIds || [])].filter(Boolean))].join(",");
   const [teachers, setTeachers] = useState([]);
   const [records, setRecords] = useState([]);
   const [loading, setLoading] = useState(true);
