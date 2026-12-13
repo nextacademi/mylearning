@@ -29,7 +29,7 @@ import { NotificationList } from "./dashboard/NotificationBell";
 import SettingsPage from "./settings/SettingsPage";
 import { markNotificationRead } from "../lib/notification-data";
 import { uploadProfilePhoto, validateAvatarFile } from "../lib/profile-data";
-import { scanAttendanceQr } from "../lib/services/qr-service";
+import { loadScannableClasses, scanAttendanceQr } from "../lib/services/qr-service";
 import { useQrScanner } from "../lib/useQrScanner";
 import DocumentsModule from "./documents/DocumentsModule";
 import {
@@ -966,6 +966,17 @@ function PromoteView({ data, teacherId }) {
 const SCANNER_ELEMENT_ID = "teacher-qr-scanner";
 
 function ScanQrView({ data }) {
+  // Any teacher can take attendance in any class: the picker lists every
+  // active class (own classes first), not only the ones assigned to them.
+  const [allClasses, setAllClasses] = useState(null);
+  useEffect(() => {
+    let cancelled = false;
+    loadScannableClasses()
+      .then((rows) => { if (!cancelled) setAllClasses(rows); })
+      .catch(() => { if (!cancelled) setAllClasses([]); });
+    return () => { cancelled = true; };
+  }, []);
+  const classOptions = allClasses?.length ? allClasses : data.classes;
   const [classId, setClassId] = useState(data.classes[0]?.id || "");
   const [sessionId, setSessionId] = useState("");
   // Optional: today's real scheduled sessions for the selected class, so a
@@ -973,7 +984,7 @@ function ScanQrView({ data }) {
   // /api/class-sessions. Falls back to plain class-only scanning (exactly
   // as before) when nothing is scheduled.
   const [sessions, setSessions] = useState([]);
-  const courseIdForClass = data.classes.find((item) => item.id === classId)?.courseId || "";
+  const courseIdForClass = classOptions.find((item) => item.id === classId)?.courseId || "";
   useEffect(() => {
     if (!courseIdForClass) return undefined;
     return subscribeCourseClassSessions(courseIdForClass, setSessions, () => {});
@@ -1021,9 +1032,11 @@ function ScanQrView({ data }) {
               className="rounded-xl border border-border-subtle bg-page px-3 py-2 text-xs"
             >
               <option value="">Select class</option>
-              {data.classes.map((item) => (
+              {classOptions.map((item) => (
                 <option key={item.id} value={item.id}>
+                  {item.courseTitle && item.courseTitle !== item.name ? `${item.courseTitle} — ` : ""}
                   {item.name || item.id}
+                  {item.mine === false ? "" : item.mine ? " (mine)" : ""}
                 </option>
               ))}
             </select>

@@ -28,6 +28,34 @@ function fail(code, message, status) {
   return NextResponse.json({ code, message }, { status });
 }
 
+// Every active class, for the scanner's class picker: any Teacher can take
+// attendance in any class, but firestore.rules only let a teacher read the
+// classes they are assigned to, so the list comes from here.
+export async function GET(request) {
+  let a;
+  try {
+    a = await access(request);
+  } catch {
+    return fail("unauthorized", "Sign in as a teacher to continue.", 401);
+  }
+  if (a.denied) return a.denied;
+  const [classes, courses] = await Promise.all([a.db.collection("classes").get(), a.db.collection("courses").get()]);
+  const courseById = new Map(courses.docs.map((doc) => [doc.id, doc.data()]));
+  const rows = classes.docs
+    .map((doc) => ({ id: doc.id, ...doc.data() }))
+    .filter((cls) => !["archived", "cancelled"].includes(cls.status))
+    .filter((cls) => !["Archived", "Completed"].includes(courseById.get(cls.courseId)?.status))
+    .map((cls) => ({
+      id: cls.id,
+      name: cls.name || "Batch",
+      courseId: cls.courseId || "",
+      courseTitle: courseById.get(cls.courseId)?.title || "",
+      mine: (cls.teacherIds || []).includes(a.uid),
+    }))
+    .sort((x, y) => Number(y.mine) - Number(x.mine) || x.name.localeCompare(y.name));
+  return NextResponse.json({ classes: rows });
+}
+
 export async function POST(request) {
   let a;
   try {
@@ -110,14 +138,12 @@ export async function POST(request) {
   }
 
   if (!classSnapshot.exists) {
-    return fail("unauthorized", "You do not have access to this class.", 403);
+    return fail("not_found", "Class not found.", 404);
   }
-  // Admin/Director can scan for any class (matches their existing
-  // unrestricted permissions elsewhere); a Teacher only for a class they're
-  // actually assigned to — server-verified, never trusted from the client.
-  if (!isManager && !(classSnapshot.data().teacherIds || []).includes(actingUid)) {
-    return fail("unauthorized", "You do not have access to this class.", 403);
-  }
+  // Any Teacher may take attendance for any class (a substitute or helper
+  // teacher often runs a class they are not assigned to). What still must
+  // hold: the student is enrolled in this class's training, so a scan can
+  // never put attendance on the wrong course.
 
   const studentId = payload.sub;
   const studentSnapshot = await db.collection("users").doc(studentId).get();
@@ -125,8 +151,12 @@ export async function POST(request) {
     return fail("not_found", "Student not found.", 404);
   }
   const student = studentSnapshot.data();
-  if (!isManager && !(student.teacherIds || []).includes(actingUid)) {
-    return fail("unauthorized", "This student is not assigned to you.", 403);
+  if (!isManager) {
+    const classCourseId = classSnapshot.data().courseId || "";
+    const enrollment = classCourseId ? await db.collection("enrollments").doc(`${classCourseId}_${studentId}`).get() : null;
+    if (!enrollment?.exists || enrollment.data().status === "withdrawn") {
+      return fail("not_enrolled", "This student is not enrolled in the selected class's training.", 403);
+    }
   }
   if ((student.qrVersion || 0) !== payload.v) {
     return fail("expired", "This QR code has been replaced. Ask for a reissued ID card.", 400);
