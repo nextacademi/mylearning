@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { LogOut } from "lucide-react";
 import { motion } from "framer-motion";
 import SidebarIcon, { navLabel } from "./SidebarIcon";
 import ChatButton from "./ChatButton";
@@ -143,7 +144,7 @@ export default function WorkspaceShell({
           animate="show"
           variants={headerFade}
         >
-          <div className="flex items-center gap-3">
+          <div className="flex min-w-0 items-center gap-3">
             <button
               onClick={() => setMobileOpen(true)}
               className="text-xl text-muted md:hidden"
@@ -151,21 +152,21 @@ export default function WorkspaceShell({
             >
               ☰
             </button>
-            <div>
-              <h1 className="text-lg font-bold text-ink">{headerTitle}</h1>
+            <div className="min-w-0">
+              <h1 className="truncate whitespace-nowrap text-base font-bold text-ink sm:text-lg">{headerTitle}</h1>
               <p className="hidden text-[10px] uppercase tracking-wider text-subtle sm:block">
                 {headerSubtitle}
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
             <GlobalSearch role="Teacher" uid={uid} modules={modules} onNavigate={onNavigate} getHref={getHref} />
             <RefreshPageButton onRefresh={refreshPage} />
             <ChatButton href={getHref?.("Chat")} onClick={() => onNavigate?.("Chat")} />
             <motion.div whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }}>
               <Link
                 href={getHref?.("Settings") || "#"}
-                className="flex items-center gap-2 rounded-full border border-border-subtle bg-card py-1 pl-1 pr-3 transition-colors hover:bg-page"
+                className="flex items-center gap-2 rounded-full border border-border-subtle bg-card py-1 pl-1 pr-1 sm:pr-3 transition-colors hover:bg-page"
                 aria-label="Open settings"
                 title={userEmail}
               >
@@ -186,9 +187,12 @@ export default function WorkspaceShell({
               whileHover={{ scale: 1.03 }}
               whileTap={{ scale: 0.97 }}
               onClick={onLogout}
-              className="rounded-full border border-border-subtle bg-card px-4 py-2 text-xs font-bold text-ink transition-colors hover:bg-page"
+              aria-label="Sign out"
+              title="Sign out"
+              className="flex items-center gap-1.5 whitespace-nowrap rounded-full border border-border-subtle bg-card p-2 text-xs font-bold text-ink transition-colors hover:bg-page sm:px-4 sm:py-2"
             >
-              Sign out
+              <LogOut className="h-4 w-4 sm:hidden" aria-hidden="true" />
+              <span className="hidden sm:inline">Sign out</span>
             </motion.button>
             <NotificationBell />
           </div>
