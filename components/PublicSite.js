@@ -1650,6 +1650,9 @@ export default function PublicSite({ initialHero = null, initialCourses = null, 
             <p className="mt-4 max-w-xs text-sm leading-6 text-white/70">
               © 2026 Next Academy. Learning for what comes next.
             </p>
+            <a href="/privacy" className="mt-3 inline-block text-sm text-white/70 underline transition hover:text-white">
+              Privacy Policy
+            </a>
           </div>
         </div>
       </footer>

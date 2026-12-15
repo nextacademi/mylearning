@@ -10,6 +10,7 @@ import { useToast } from "../ui/Toast";
 import TeamManagement from "./TeamManagement";
 import AgreementManager from "./AgreementManager";
 import SeoManager from "./SeoManager";
+import PrivacyManager from "./PrivacyManager";
 import PhotoField from "./PhotoField";
 import { useConfirm } from "../ui/ConfirmDialog";
 import PaymentDetailsManager from "./PaymentDetailsManager";
@@ -27,6 +28,7 @@ const HERO_VIDEO_TAB = { label: "Hero video" };
 const TEAM_TAB = { label: "Team" };
 const AGREEMENT_TAB = { label: "Agreement" };
 const SEO_TAB = { label: "SEO" };
+const PRIVACY_TAB = { label: "Privacy policy" };
 const SECTIONS = {
   program: {
     label: "What we do",
@@ -323,7 +325,7 @@ export default function WebsiteContent() {
         <p className="text-xs text-muted">Edit the header, cards and team shown on the public homepage.</p>
       </div>
       <nav className="flex flex-wrap gap-2 overflow-x-auto rounded-2xl border border-border-subtle bg-card p-2 shadow-sm">
-        {Object.entries({ hero: HEADER_TAB, heroVideo: HERO_VIDEO_TAB, ...SECTIONS, payment: PAYMENT_TAB, team: TEAM_TAB, agreement: AGREEMENT_TAB, seo: SEO_TAB }).map(([key, { label }]) => (
+        {Object.entries({ hero: HEADER_TAB, heroVideo: HERO_VIDEO_TAB, ...SECTIONS, payment: PAYMENT_TAB, team: TEAM_TAB, agreement: AGREEMENT_TAB, privacy: PRIVACY_TAB, seo: SEO_TAB }).map(([key, { label }]) => (
           <button
             key={key}
             type="button"
@@ -334,7 +336,7 @@ export default function WebsiteContent() {
           </button>
         ))}
       </nav>
-      {kind === "hero" ? <HeaderManager /> : kind === "heroVideo" ? <HeroVideoManager /> : kind === "payment" ? <PaymentDetailsManager /> : kind === "team" ? <TeamManagement embedded /> : kind === "agreement" ? <AgreementManager /> : kind === "seo" ? <SeoManager /> : <SectionManager key={kind} kind={kind} />}
+      {kind === "hero" ? <HeaderManager /> : kind === "heroVideo" ? <HeroVideoManager /> : kind === "payment" ? <PaymentDetailsManager /> : kind === "team" ? <TeamManagement embedded /> : kind === "agreement" ? <AgreementManager /> : kind === "privacy" ? <PrivacyManager /> : kind === "seo" ? <SeoManager /> : <SectionManager key={kind} kind={kind} />}
     </section>
   );
 }
