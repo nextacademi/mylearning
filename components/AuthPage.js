@@ -77,17 +77,6 @@ function GoogleMark() {
   );
 }
 
-function FacebookMark() {
-  return (
-    <svg viewBox="0 0 24 24" className="h-4 w-4" aria-hidden="true">
-      <path
-        fill="#1877F2"
-        d="M24 12a12 12 0 1 0-13.9 11.85v-8.38H7.08V12h3.02V9.36c0-3 1.79-4.66 4.53-4.66 1.31 0 2.68.23 2.68.23v2.95h-1.51c-1.49 0-1.95.92-1.95 1.87V12h3.32l-.53 3.47h-2.8v8.38A12 12 0 0 0 24 12z"
-      />
-    </svg>
-  );
-}
-
 const fieldLabel =
   "block text-[11px] font-semibold uppercase tracking-wider text-slate-600";
 const fieldInput =
@@ -238,22 +227,14 @@ export default function AuthPage({ mode = "login" }) {
             <p className="mt-1 text-sm text-slate-500">{subtitle}</p>
 
             {!resetMode && (
-              <div className="mt-6 grid grid-cols-2 gap-3">
+              <div className="mt-6">
                 <button
                   type="button"
                   disabled={busy}
                   onClick={() => social("google")}
-                  className="inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white text-sm font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50 disabled:opacity-60"
+                  className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white text-sm font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50 disabled:opacity-60"
                 >
                   <GoogleMark /> Google
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => social("facebook")}
-                  className="inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white text-sm font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50 disabled:opacity-60"
-                >
-                  <FacebookMark /> Facebook
                 </button>
               </div>
             )}
