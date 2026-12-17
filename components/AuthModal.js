@@ -86,13 +86,6 @@ export default function AuthModal({ onClose, required = false }) {
             >
               Continue with Google
             </button>
-            <button
-              disabled={busy}
-              onClick={() => social("facebook")}
-              className="h-11 rounded-md border border-[#d8e0db] text-xs font-semibold"
-            >
-              Continue with Facebook
-            </button>
           </div>
         )}
         {mode !== "reset" && (
