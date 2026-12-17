@@ -40,3 +40,6 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 .firebase/
+
+# Android WebView app (separate project with its own git repo)
+/NextApps/
